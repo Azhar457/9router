@@ -1,3 +1,12 @@
+# v0.6.901 (2026-11-20)
+
+## Removed
+- **Penetration tab** (`/dashboard/penetration`) — unused and incomplete. The page,
+  its `/api/developer/penetration/*` routes, its agent runner and its tests are gone,
+  along with the nav entry and the two links pointing at it. The Strix Skills tab
+  (`/dashboard/strix`), the strix payload/skill APIs and `open-sse/penetration/`
+  (strix payloads + skill router) are untouched.
+
 # v0.6.900 (2026-11-20)
 
 ## Upstream merge (v0.5.112 -> v0.5.119)
