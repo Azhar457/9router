@@ -112,6 +112,7 @@ export default function CompatibleModelsSection({
   disabledIds = [],
   onTest,
   onDisable,
+  onEnable,
 }) {
   const [newModel, setNewModel] = useState("");
   const [adding, setAdding] = useState(false);
@@ -173,8 +174,12 @@ export default function CompatibleModelsSection({
         importedCount += 1;
       }
       if (importedCount === 0) {
-        alert("No new models were added.");
+        const disabledCount = models.filter((m) => disabledIds.includes(m.id || m.name || m.model)).length;
+        alert(disabledCount
+          ? `All models are already imported, but ${disabledCount} are disabled. Restore them below.`
+          : "No new models were added.");
       }
+
     } catch (error) {
       console.log("Error importing models:", error);
     } finally {
@@ -235,6 +240,25 @@ export default function CompatibleModelsSection({
           ))}
         </div>
       )}
+
+      {disabledIds.length > 0 && onEnable && (
+        <div className="flex flex-col gap-2">
+          <p className="text-xs text-text-muted">Disabled models ({disabledIds.length}):</p>
+          <div className="flex flex-wrap gap-2">
+            {disabledIds.map((id) => (
+              <button
+                key={`disabled-${id}`}
+                onClick={() => onEnable(id)}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-dashed border-black/10 dark:border-white/10 text-xs text-text-muted hover:text-primary hover:border-primary/40 hover:bg-primary/5 transition-colors"
+                title="Restore model"
+              >
+                <span className="material-symbols-outlined text-[13px]">add</span>
+                {id}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -259,4 +283,5 @@ CompatibleModelsSection.propTypes = {
   disabledIds: PropTypes.arrayOf(PropTypes.string),
   onTest: PropTypes.func,
   onDisable: PropTypes.func,
+  onEnable: PropTypes.func,
 };

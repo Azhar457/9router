@@ -774,7 +774,10 @@ export default function ProviderDetailPage() {
         })
         .filter(Boolean);
       if (!newModels.length) {
-        alert(translate("All models already exist, no new models added"));
+        const disabledCount = fetched.filter((m) => disabledModelIds.includes(m.id || m.name)).length;
+        alert(disabledCount
+          ? `All models are already imported, but ${disabledCount} are disabled. Restore them below.`
+          : translate("All models already exist, no new models added"));
         return;
       }
       setImportMode("all");
@@ -1448,6 +1451,7 @@ export default function ProviderDetailPage() {
           disabledIds={disabledModelIds}
           onTest={handleTestModel}
           onDisable={handleDisableModel}
+          onEnable={handleEnableModel}
         />
       );
     }
