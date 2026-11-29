@@ -437,6 +437,26 @@ export default function ProvidersPage() {
             Custom Providers (OpenAI/Anthropic Compatible){" "}
           </h2>
           <div className="grid grid-cols-1 gap-2 sm:flex sm:w-auto">
+            <button
+              onClick={() => handleBatchTest("compatible")}
+              disabled={!!testingMode}
+              className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors sm:w-auto sm:py-1.5 ${
+                testingMode === "compatible"
+                  ? "bg-primary/20 border-primary/40 text-primary animate-pulse"
+                  : "bg-bg border-border text-text-muted hover:text-text-main hover:border-primary/40"
+              }`}
+              title="Test all Custom provider connections"
+              aria-label="Test all Custom provider connections"
+            >
+              <span
+                className={`material-symbols-outlined text-[14px]${
+                  testingMode === "compatible" ? " animate-spin" : ""
+                }`}
+              >
+                play_arrow
+              </span>
+              {testingMode === "compatible" ? "Testing..." : "Test All"}
+            </button>
             <Button
               size="sm"
               icon="add"
@@ -968,6 +988,7 @@ function ProviderTestResultsView({ results }) {
       oauth: "OAuth",
       free: "Free",
       apikey: "API Key",
+      compatible: "Compatible",
       provider: "Provider",
       all: "All",
     }[mode] || mode;
