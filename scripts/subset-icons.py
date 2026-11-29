@@ -156,6 +156,9 @@ def build_subset(font, out: Path, unicodes: list[int]) -> dict:
     subsetter.populate(unicodes=unicodes)
     subsetter.subset(font)
     font.flavor = "woff2"
+    # head.modified defaults to "now" on save; freeze it so every build
+    # produces byte-identical output and the tracked font stays clean.
+    font.recalcTimestamp = False
     font.save(str(out))
     return {
         "glyphs": len(font.getGlyphOrder()),
