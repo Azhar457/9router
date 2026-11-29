@@ -115,7 +115,10 @@ export default function UsageChart({ period = "7d" }) {
                 border: "1px solid var(--color-border)",
                 borderRadius: "8px",
                 fontSize: "12px",
+                color: "var(--color-text-main)",
               }}
+              itemStyle={{ color: "var(--color-text-main)" }}
+              labelStyle={{ color: "var(--color-text-main)" }}
               formatter={(value) => [cfg.formatter(value), cfg.label]}
             />
             <Area
