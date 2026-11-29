@@ -82,7 +82,10 @@ export default function ProviderBarChart({ byProvider }) {
                 border: "1px solid var(--color-border)",
                 borderRadius: "8px",
                 fontSize: "12px",
+                color: "var(--color-text-main)",
               }}
+              itemStyle={{ color: "var(--color-text-main)" }}
+              labelStyle={{ color: "var(--color-text-main)" }}
               formatter={(value) => [fmt(value), label]}
             />
             <Bar dataKey={viewMode} radius={[4, 4, 0, 0]}>
