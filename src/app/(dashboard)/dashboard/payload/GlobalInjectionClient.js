@@ -1086,8 +1086,7 @@ export default function GlobalInjectionClient({ payloadCatalog }) {
                   {skillRouterActive && (
                     <li>
                       <span className="font-semibold text-text-main">{injectIdentity.includes(CARRIER_SLOT_MARK) ? "4" : "3"}. Skill router</span> —{" "}
-                      SKILL-ROUTER-STRIX index (Penetration tab, separate slot —{" "}
-                      <a href="/dashboard/penetration" className="underline underline-offset-2 hover:text-text-main">manage it there</a>)
+                      SKILL-ROUTER-STRIX index (separate slot)
                     </li>
                   )}
                 </ol>

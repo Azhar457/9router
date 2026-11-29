@@ -1,8 +1,8 @@
-// Guard for the fork's i18n coverage: the Payload/Injection, Penetration,
-// Strix and Custom Payloads tabs are hand-written UI, so their strings only
-// translate when public/i18n/literals/id.json has the exact rendered text as a
-// key (the runtime matches whole text nodes, not words). These assertions catch
-// a key being renamed in a component without the dictionary following.
+// Guard for the fork's i18n coverage: the Payload/Injection, Strix and Custom
+// Payloads tabs are hand-written UI, so their strings only translate when
+// public/i18n/literals/id.json has the exact rendered text as a key (the
+// runtime matches whole text nodes, not words). These assertions catch a key
+// being renamed in a component without the dictionary following.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,6 @@ const dict = JSON.parse(readFileSync(join(root, "public/i18n/literals/id.json"),
 const COMPONENTS = [
   "src/app/(dashboard)/dashboard/payload/GlobalInjectionClient.js",
   "src/app/(dashboard)/dashboard/payload/PayloadTabClient.js",
-  "src/app/(dashboard)/dashboard/penetration/PenetrationTabClient.js",
   "src/app/(dashboard)/dashboard/strix/StrixTabClient.js",
   "src/app/(dashboard)/dashboard/custom-payloads/CustomPayloadsClient.js",
 ];

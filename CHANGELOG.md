@@ -1,3 +1,29 @@
+# v0.6.903 (2026-11-29)
+
+## Upstream merge (through v0.5.123)
+All 30 patch-distinct upstream commits are applied or verified already present in the fork. Version-only bumps are skipped to preserve Plinian versioning; conflict resolutions keep fork identity, the undici 7 pin, tray logging, and the custom-payload / godmode / Strix surfaces.
+
+## Security / resilience
+- **Next.js**: 16.4.3 -> 16.4.6 with `experimental.agentUpgrade: "security"`.
+- Upstream transport/proxy hardening (DPI-shaped networks, dead keep-alive sockets, undici 7 for older Node) verified present from the earlier sync.
+
+## Features
+- **Antigravity**: rewrite the OpenClaw system-prompt header to Antigravity (upstream flags it with a fake 429), expose Antigravity in the live model catalog UI, and adopt upstream's filtered/annotated `fetchAvailableModels` parser while keeping the fork's Hub 2.33 fingerprint headers.
+- **REA allow** (token saver): the opt-in toggle replaces built-in security-policy paragraphs with reverse-engineering guidance from `morluto/rea` and injects it into requests that carry none. Fail-open and idempotent; existing implementation verified by unit tests.
+- **Antigravity**: add Gemini 4 Hydrogen in low/medium/high/xhigh tiers plus a bare alias resolving to high, and track the tiers in the usage quota list. Hydrogen is the only Gemini 4 model with an xhigh thinking level, so `xhigh` is advertised for Hydrogen only and downgrades to `high` on Carbon/Argon.
+
+## Fixes
+- **Kiro**: identify as Kiro IDE 1.4.154 on inference, model catalog, usage, profile lookup and API-key validation — Kiro's client-version gate rejected the old `kiro-ide/1.0.0` / `KiroIDE-0.10.32` identities with "This version of Kiro is no longer supported" (#5613). All callers now share one identity builder, so they cannot drift apart again.
+
+# v0.6.901 (2026-11-20)
+
+## Removed
+- **Penetration tab** (`/dashboard/penetration`) — unused and incomplete. The page,
+  its `/api/developer/penetration/*` routes, its agent runner and its tests are gone,
+  along with the nav entry and the two links pointing at it. The Strix Skills tab
+  (`/dashboard/strix`), the strix payload/skill APIs and `open-sse/penetration/`
+  (strix payloads + skill router) are untouched.
+
 # v0.6.900 (2026-11-20)
 
 ## Upstream merge (v0.5.112 -> v0.5.119)
@@ -921,7 +947,7 @@ behavior and taking upstream code.
 # v0.5.8 (2026-06-21)
 
 ## Features
-- **Antigravity**: native image generation support (image models tagged kind:image, hiển thị trong media-providers UI)
+- **Antigravity**: native image generation support (image models tagged kind:image, shown in the media-providers UI)
 - **CodeBuddy CN**: API key auth + credit quota tracker
 - **CodeBuddy CN**: short model prefix alias "cbcn"
 

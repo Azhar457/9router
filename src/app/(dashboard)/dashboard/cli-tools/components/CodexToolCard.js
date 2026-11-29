@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Card, Button, ModelSelectModal, ManualConfigModal } from "@/shared/components";
+import { Card, Button, ModelSelectModal, ManualConfigModal, Modal, ConfirmModal } from "@/shared/components";
 import Image from "next/image";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import BaseUrlSelect from "./BaseUrlSelect";
@@ -32,6 +32,11 @@ export default function CodexToolCard({ tool, isExpanded, onToggle, baseUrl, api
   const [creatingProfile, setCreatingProfile] = useState(false);
   const [deletingProfile, setDeletingProfile] = useState(null);
   const [copiedCommand, setCopiedCommand] = useState("");
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [bulkAddOpen, setBulkAddOpen] = useState(false);
+  const [bulkText, setBulkText] = useState("");
+  const [bulkAdding, setBulkAdding] = useState(false);
 
   useEffect(() => {
     fetchProfiles();
@@ -142,8 +147,94 @@ export default function CodexToolCard({ tool, isExpanded, onToggle, baseUrl, api
   }
 }
 
+  async function handleDeleteAllProfiles() {
+    setClearingAll(true);
+    try {
+      const names = profiles.map((p) => p.name);
+      // Chunked so 700+ concurrent DELETEs don't stampede the server.
+      const CHUNK = 16;
+      for (let i = 0; i < names.length; i += CHUNK) {
+        await Promise.all(
+          names.slice(i, i + CHUNK).map((name) =>
+            fetch("/api/cli-tools/codex-profiles", {
+              method: "DELETE",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name }),
+            }).catch(() => {})
+          )
+        );
+      }
+      await fetchProfiles();
+      setMessage({
+        type: "success",
+        text: `Removed ${names.length} model${names.length === 1 ? "" : "s"}`,
+      });
+    } catch (error) {
+      setMessage({ type: "error", text: error.message });
+    } finally {
+      setClearingAll(false);
+      setConfirmClearOpen(false);
+    }
+  }
+
+  // Lines of "provider/model-id" (optional "|alias" suffix). Aliases are derived
+  // from the provider part and de-duplicated against what already exists.
+  async function handleBulkAdd() {
+    const existing = new Set(profiles.map((p) => p.name));
+    const entries = bulkText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [rawModel, rawAlias] = line.split("|");
+        const model = rawModel.trim();
+        const explicit = rawAlias
+          ? rawAlias.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "")
+          : "";
+        const provider = model.includes("/") ? model.split("/")[0] : model;
+        return { alias: explicit || deriveProfileNameFromModel(provider, [...existing]), model };
+      })
+      .filter((e) => e.alias && e.model && !existing.has(e.alias));
+
+    if (entries.length === 0) {
+      setMessage({ type: "error", text: "No new models to add." });
+      return;
+    }
+
+    setBulkAdding(true);
+    try {
+      const CHUNK = 8;
+      let added = 0;
+      for (let i = 0; i < entries.length; i += CHUNK) {
+        const results = await Promise.all(
+          entries.slice(i, i + CHUNK).map(({ alias, model }) =>
+            fetch("/api/cli-tools/codex-profiles", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name: alias, model }),
+            }).then((r) => r.ok)
+          )
+        );
+        added += results.filter(Boolean).length;
+        // Reserve aliases so the next chunk cannot collide with this one.
+        entries.slice(i, i + CHUNK).forEach(({ alias }) => existing.add(alias));
+      }
+      setBulkText("");
+      setBulkAddOpen(false);
+      await fetchProfiles();
+      setMessage({
+        type: "success",
+        text: `Added ${added} model${added === 1 ? "" : "s"}`,
+      });
+    } catch (error) {
+      setMessage({ type: "error", text: error.message });
+    } finally {
+      setBulkAdding(false);
+    }
+  }
+
   async function handleCopyCommand(cmd) {
-  try {
+    try {
     await navigator.clipboard.writeText(cmd);
     setCopiedCommand(cmd);
     setTimeout(() => setCopiedCommand(""), 2000);
@@ -505,6 +596,25 @@ default_subagent_model = "${effectiveSubagentModel}"
                       </span>
                     )}
                   </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBulkAddOpen(true)}
+                      className="text-[11px] text-primary hover:text-primary-hover"
+                    >
+                      Bulk add
+                    </button>
+                    {profiles.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearOpen(true)}
+                        disabled={clearingAll}
+                        className="text-[11px] text-text-muted hover:text-red-500"
+                      >
+                        {clearingAll ? "Removing…" : "Remove all"}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Quick Add Model bar */}
@@ -679,6 +789,47 @@ default_subagent_model = "${effectiveSubagentModel}"
         title="Codex CLI - Manual Configuration"
         configs={getManualConfigs()}
       />
+
+      <ConfirmModal
+        isOpen={confirmClearOpen}
+        onClose={() => setConfirmClearOpen(false)}
+        onConfirm={handleDeleteAllProfiles}
+        title="Remove all additional models?"
+        message={`This deletes all ${profiles.length} Codex profile${profiles.length === 1 ? "" : "s"} from ~/.codex. The main model is not affected.`}
+        confirmText={clearingAll ? "Removing…" : "Remove all"}
+        loading={clearingAll}
+      />
+
+      <Modal
+        isOpen={bulkAddOpen}
+        onClose={() => setBulkAddOpen(false)}
+        title="Bulk add Codex models"
+        footer={
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" onClick={() => setBulkAddOpen(false)} disabled={bulkAdding}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={handleBulkAdd} loading={bulkAdding}>
+              Add models
+            </Button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-2">
+          <p className="text-xs text-text-muted">
+            One model per line as <code className="font-mono">provider/model-id</code>. Aliases are
+            derived from the provider; add <code className="font-mono">|alias</code> to override.
+          </p>
+          <textarea
+            value={bulkText}
+            onChange={(e) => setBulkText(e.target.value)}
+            placeholder={"anthropic/claude-opus-4-5\nopenai/gpt-5.6-terra|terra"}
+            rows={10}
+            spellCheck={false}
+            className="w-full min-h-[10rem] px-2.5 py-2 bg-surface rounded border border-border text-xs font-mono focus:outline-none focus:ring-1 focus:ring-primary/50"
+          />
+        </div>
+      </Modal>
     </Card>
   );
 }

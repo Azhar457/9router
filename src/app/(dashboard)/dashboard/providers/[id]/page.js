@@ -36,7 +36,7 @@ const MCODE_LEASE_PROVIDERS = new Set(["minimax-code", "minimax-code-global"]);
 // Providers whose registry list is only an offline fallback: the dashboard
 // renders the live per-connection catalog from GET /api/providers/[id]/models
 // when one resolves, and falls back to the static rows otherwise.
-const LIVE_MODEL_CATALOG_PROVIDERS = new Set(["cursor", "zed", "claude", "commandcode"]);
+const LIVE_MODEL_CATALOG_PROVIDERS = new Set(["cursor", "zed", "claude", "commandcode", "antigravity"]);
 
 const AUTO_PING_SETTINGS_KEYS = {
   claude: "claudeAutoPing",
@@ -774,7 +774,10 @@ export default function ProviderDetailPage() {
         })
         .filter(Boolean);
       if (!newModels.length) {
-        alert(translate("All models already exist, no new models added"));
+        const disabledCount = fetched.filter((m) => disabledModelIds.includes(m.id || m.name)).length;
+        alert(disabledCount
+          ? `All models are already imported, but ${disabledCount} are disabled. Restore them below.`
+          : translate("All models already exist, no new models added"));
         return;
       }
       setImportMode("all");
@@ -1448,6 +1451,7 @@ export default function ProviderDetailPage() {
           disabledIds={disabledModelIds}
           onTest={handleTestModel}
           onDisable={handleDisableModel}
+          onEnable={handleEnableModel}
         />
       );
     }
