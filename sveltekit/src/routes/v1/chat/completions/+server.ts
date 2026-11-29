@@ -2,13 +2,14 @@ import type { RequestHandler } from '@sveltejs/kit';
 import { handleChat } from '@/sse/handlers/chat.js';
 import { initTranslators } from 'open-sse/translator/index.js';
 
-let initialized = false;
+let initialization: Promise<void> | undefined;
 
-async function ensureInitialized() {
-	if (!initialized) {
-		await initTranslators();
-		initialized = true;
-	}
+function ensureInitialized(): Promise<void> {
+	initialization ??= Promise.resolve(initTranslators()).catch((error) => {
+		initialization = undefined;
+		throw error;
+	});
+	return initialization;
 }
 
 export const OPTIONS: RequestHandler = async () => {

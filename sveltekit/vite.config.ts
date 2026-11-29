@@ -12,8 +12,7 @@ export default defineConfig({
 	resolve: {
 		alias: [
 			{ find: /^@\//, replacement: `${repoRoot}/src/` },
-			{ find: /^open-sse\//, replacement: `${repoRoot}/open-sse/` },
-			{ find: 'open-sse', replacement: `${repoRoot}/open-sse` }
+			{ find: /^open-sse\//, replacement: `${repoRoot}/open-sse/` }
 		]
 	},
 	plugins: [
