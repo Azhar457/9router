@@ -79,6 +79,7 @@ graphify-out/*
 
 # Local-only working dirs (notes, vendored repos, scripts, skills)
 .claude/
+.serena/
 .docs/
 .repo/
 .script/
