@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getProviderConnections } from "@/models";
 import {
   FREE_PROVIDERS,
+  FREE_TIER_PROVIDERS,
   OAUTH_PROVIDERS,
   APIKEY_PROVIDERS,
   OPENAI_COMPATIBLE_PREFIX,
@@ -9,26 +10,17 @@ import {
 } from "@/shared/constants/providers";
 import { testSingleConnection } from "../[id]/test/testUtils.js";
 
+// The Providers page shows both registry categories under "Free Tier Providers".
+// Batch tests must use the same definition — including dual-auth connections —
+// or the group's Test All reports 0 while its cards show active providers.
+const FREE_GROUP = { ...FREE_PROVIDERS, ...FREE_TIER_PROVIDERS };
+
 function getAuthGroup(providerId, connection = null) {
-  // Prioritize authType from connection if available
-  if (connection?.authType) {
-    if (connection.authType === "oauth") {
-      // Check if it's a free provider
-      if (FREE_PROVIDERS[providerId]) return "free";
-      return "oauth";
-    }
-    return connection.authType;
-  }
-  
-  // Fallback to constants
-  if (FREE_PROVIDERS[providerId]) return "free";
+  if (FREE_GROUP[providerId]) return "free";
+  if (connection?.authType) return connection.authType;
   if (OAUTH_PROVIDERS[providerId]) return "oauth";
   if (APIKEY_PROVIDERS[providerId]) return "apikey";
-  if (
-    typeof providerId === "string" &&
-    (providerId.startsWith(OPENAI_COMPATIBLE_PREFIX) || providerId.startsWith(ANTHROPIC_COMPATIBLE_PREFIX))
-  )
-    return "compatible";
+  if (isCompatibleProvider(providerId)) return "compatible";
   return "apikey";
 }
 
