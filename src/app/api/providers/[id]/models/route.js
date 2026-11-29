@@ -296,7 +296,9 @@ const PROVIDER_MODELS_CONFIG = {
     authHeader: "Authorization",
     authPrefix: "Bearer ",
     body: {},
-    parseResponse: (data) => data.models || []
+    parseResponse: (data) => Object.entries(data?.models || {})
+      .filter(([id, info]) => !info?.isInternal && !id.includes("-disabled") && !id.startsWith("tab_"))
+      .map(([id, info]) => ({ id, name: info?.displayName || id, contextLength: info?.maxTokens, maxOutputTokens: info?.maxOutputTokens, isVL: !!info?.supportsImages, isReasoning: !!info?.supportsThinking }))
   },
   github: {
     url: "https://api.githubcopilot.com/models",
