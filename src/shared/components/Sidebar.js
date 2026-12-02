@@ -31,7 +31,8 @@ const navItems = [
   // { href: "/dashboard/pxpipe", label: "PXPIPE", icon: "image" },
   { href: "/dashboard/cli-tools", label: "CLI Tools", icon: "terminal" },
   { href: "/dashboard/developer", label: "Developer", icon: "terminal" },
-  { href: "/dashboard/strix", label: "Strix Skills", icon: "security" },
+  { href: "/dashboard/skills-router", label: "Skill Router", icon: "account_tree" },
+  // Strix is now part of the Skill Router — see /dashboard/skills-router
   { href: "/dashboard/payload", label: "Jailbreaks", icon: "gavel" },
   { href: "/dashboard/custom-payloads", label: "Custom Payloads", icon: "add_circle" },
 ];

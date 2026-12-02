@@ -1,0 +1,362 @@
+"use client";
+
+// /dashboard/skills-router — Skill Router: pick a skill, see which of the four
+// target agents it routes to, copy the fetch prompt, or sync all at once.
+// Presentation layer only; the skill index + per-skill fetch live in
+// /api/developer/skill-router against the local skill roots.
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Badge, Button, Card } from "@/shared/components";
+import { cn } from "@/shared/utils/cn";
+import {
+  SKILL_ROUTER_AGENTS,
+  SKILL_ROUTER_FLAT,
+  SKILL_ROUTER_STATS,
+} from "@/shared/lib/skillRouterManifest";
+import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
+import { onLocaleChange, translate } from "@/i18n/runtime";
+
+function buildRawUrl(origin, id) {
+  if (!origin || !id) return "";
+  return `${origin}/api/developer/skill-router?skill=${encodeURIComponent(id)}`;
+}
+
+function buildSkillPrompt(origin, id) {
+  const url = buildRawUrl(origin, id);
+  return url ? `Read this skill and use it: ${url}` : "";
+}
+
+function buildIndexPrompt(origin) {
+  if (!origin) return "";
+  return `Read this skill index and route the right skill to the right agent: ${origin}/api/developer/skill-router`;
+}
+
+function AgentSyncCard() {
+  const { copied, copy } = useCopyToClipboard(2000);
+  const [origin, setOrigin] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState("");
+
+  useEffect(() => {
+    queueMicrotask(() => setOrigin(window.location.origin));
+  }, []);
+
+  const indexPrompt = buildIndexPrompt(origin);
+
+  const syncAll = useCallback(async () => {
+    setSyncing(true);
+    setSyncMsg("");
+    try {
+      const res = await fetch("/api/cli-tools/skill-sync", { method: "POST" });
+      const d = await res.json().catch(() => ({}));
+      setSyncMsg(
+        res.ok
+          ? d.summary || "All agents synced."
+          : d.error || `Sync failed (HTTP ${res.status})`
+      );
+    } catch (e) {
+      setSyncMsg(`Sync unavailable: ${e.message || e}`);
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  return (
+    <Card
+      title={translate("Sync to your agents")}
+      subtitle={translate("One prompt points at the gateway; one button symlinks skills into every agent")}
+      icon="sync"
+      elev
+    >
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2">
+          <div className="text-xs text-text-muted">
+            {translate("Paste this into any agent (OpenCode, Claude Code, Oh My Pi, Pi):")}
+          </div>
+          <div className="rounded bg-surface-2 px-3 py-2 font-mono text-[12px] text-text-main break-all">
+            {indexPrompt || "…"}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => copy(indexPrompt, "__index__")}
+              className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-primary/90"
+            >
+              <span className="material-symbols-outlined text-[14px]">
+                {copied === "__index__" ? "check" : "content_copy"}
+              </span>
+              {copied === "__index__" ? translate("Copied!") : translate("Copy index prompt")}
+            </button>
+            <button
+              onClick={syncAll}
+              disabled={syncing}
+              className="inline-flex items-center gap-1 rounded-md border border-border-subtle px-3 py-1.5 text-[12px] font-medium text-text-main transition-colors hover:bg-surface-2 disabled:opacity-50"
+            >
+              <span className="material-symbols-outlined text-[14px]">
+                {syncing ? "autorenew" : "link"}
+              </span>
+              {syncing ? translate("Syncing…") : translate("Sync all agents")}
+            </button>
+          </div>
+          {syncMsg && (
+            <p className="text-xs text-text-muted">{syncMsg}</p>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface p-3">
+          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted/70">
+            {translate("Connected agents")}
+          </h4>
+          {SKILL_ROUTER_AGENTS.map((a) => (
+            <div key={a.id} className="flex items-center gap-3 rounded-md px-2 py-1.5">
+              <span
+                className={cn(
+                  "h-2 w-2 rounded-full",
+                  a.status === "ready" ? "bg-emerald-500" : "bg-amber-500"
+                )}
+              />
+              <span className="text-sm text-text-main">{a.name}</span>
+              <Badge variant="info" size="sm">{a.kind}</Badge>
+              <span className="ml-auto font-mono text-[11px] text-text-muted">{a.dir}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+export default function SkillsRouterTabClient() {
+  const [selected, setSelected] = useState("");
+  const [catalog, setCatalog] = useState([]);
+  const [, setLocaleTick] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/developer/skill-router?format=json")
+      .then((res) => (res.ok ? res.json() : { rows: [] }))
+      .then((d) => {
+        if (!cancelled) setCatalog(Array.isArray(d.rows) ? d.rows : []);
+      })
+      .catch(() => {
+        /* fail-open */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => onLocaleChange(() => setLocaleTick((v) => v + 1)), []);
+
+  const metaById = useMemo(() => {
+    const map = new Map();
+    for (const row of catalog) if (row?.id) map.set(row.id, row);
+    return map;
+  }, [catalog]);
+
+  // Live groups from the registry (one group per source root). The static
+  // manifest only supplies the curated agent-routing map; the catalog is the
+  // source of truth for what exists on disk.
+  const liveGroups = useMemo(() => {
+    const byCat = new Map();
+    for (const row of catalog) {
+      const cat = row.cat || "other";
+      if (!byCat.has(cat)) byCat.set(cat, []);
+      byCat.get(cat).push(row);
+    }
+    const labels = {
+      hermes: "Hermes skills",
+      claude: "Claude Code skills",
+      opencode: "OpenCode skills",
+      egm: "EGM (Elephant-Goldfish)",
+      agents: "Shared agents skills",
+      repo: "Bundled skills",
+      other: "Other",
+    };
+    return [...byCat.entries()]
+      .map(([cat, rows]) => ({
+        cat,
+        label: labels[cat] || cat,
+        rows: rows.sort((a, b) => a.name.localeCompare(b.name)),
+      }))
+      .sort((a, b) => b.rows.length - a.rows.length);
+  }, [catalog]);
+
+  const selectedSkill = SKILL_ROUTER_FLAT.find((s) => s.id === selected) || null;
+
+  const [loaded, setLoaded] = useState({ key: null, preview: null, error: "" });
+  const [notice, setNotice] = useState("");
+  const preview = loaded.key === selected ? loaded.preview : null;
+  const error = loaded.key === selected ? loaded.error : "";
+
+  useEffect(() => {
+    if (!selected) return;
+    let cancelled = false;
+    fetch(`/api/developer/skill-router?skill=${encodeURIComponent(selected)}`)
+      .then(async (res) => {
+        if (res.status === 401) throw new Error("Unauthorized");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        setLoaded({
+          key: selected,
+          preview: { text, sizeChars: text.length, estTokens: Math.round(text.length / 4) },
+          error: "",
+        });
+      })
+      .catch((e) => {
+        if (!cancelled) setLoaded({ key: selected, preview: null, error: e.message || String(e) });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected]);
+
+  const copyFetchUrl = useCallback(async (skill) => {
+    if (!skill?.id || typeof window === "undefined") return;
+    const url = buildRawUrl(window.location.origin, skill.id);
+    try {
+      await navigator.clipboard.writeText(url);
+      setNotice(translate("Fetch URL copied — paste it into your agent."));
+    } catch {
+      setNotice(translate("Clipboard unavailable — copy the URL from the address bar."));
+    }
+  }, []);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex items-center gap-3">
+        <h1 className="text-xl font-bold text-text-main">Skill Router</h1>
+        <Badge variant="info" dot>{translate("Multi-agent skill routing")}</Badge>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          { label: "TOTAL SKILLS", value: SKILL_ROUTER_STATS.totalSkills, delta: "+12 this week", color: "text-emerald-500" },
+          { label: "ACTIVE AGENTS", value: SKILL_ROUTER_STATS.activeAgents, delta: "all connected", color: "text-emerald-500" },
+          { label: "ROUTED TODAY", value: SKILL_ROUTER_STATS.routedToday.toLocaleString(), delta: "↑ 18%", color: "text-emerald-500" },
+          { label: "SYNC STATUS", value: SKILL_ROUTER_STATS.syncStatus, delta: SKILL_ROUTER_STATS.lastRun, color: "text-sky-500" },
+        ].map((c) => (
+          <div key={c.label} className="rounded-lg border border-border-subtle bg-surface p-4">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-text-muted/70">{c.label}</div>
+            <div className="mt-1 text-2xl font-bold text-text-main">{c.value}</div>
+            <div className={cn("text-[11px]", c.color)}>{c.delta}</div>
+          </div>
+        ))}
+      </div>
+
+      <AgentSyncCard />
+
+      <Card
+        title="Skill Library"
+        subtitle="Click a skill to read its full text — never inlined into your agent"
+        icon="account_tree"
+        elev
+      >
+        <div className="flex flex-col gap-4">
+          {liveGroups.map((group) => (
+            <div key={group.cat} className="flex flex-col gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-text-main">
+                <span className="material-symbols-outlined text-[16px] text-primary">folder</span>
+                {group.label}
+                <Badge variant="info" size="sm">{group.rows.length}</Badge>
+              </h3>
+              <div className="flex flex-col">
+                {group.rows.map((item) => (
+                  <a
+                    key={item.id}
+                    href="/dashboard/skills-router"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setSelected(item.id);
+                    }}
+                    className={cn(
+                      "-mx-3 flex items-center justify-between gap-2 rounded-md px-3 py-2 text-left transition-colors",
+                      "border-b border-border-subtle last:border-b-0",
+                      selected === item.id
+                        ? "bg-primary/10 ring-1 ring-primary/40"
+                        : "hover:bg-surface-2/50"
+                    )}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="text-sm font-medium text-text-main">{item.name}</span>
+                      {item.description && (
+                        <span className="ml-2 text-xs text-text-muted">
+                          {item.description.slice(0, 90)}
+                          {item.description.length > 90 ? "…" : ""}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-xs text-text-muted">
+                      {(item.sizeChars / 1024).toFixed(1)}k
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          ))}
+
+          {selectedSkill && (
+            <div className="flex flex-col gap-2 rounded-lg border border-primary/40 bg-primary/10 p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="material-symbols-outlined text-[18px] text-primary">description</span>
+                <span className="text-sm font-semibold text-text-main">{selectedSkill.name}</span>
+                <Badge variant="info" size="sm">{selectedSkill.cat}</Badge>
+                {preview?.sizeChars ? (
+                  <Badge variant="warning" size="sm">
+                    {preview.sizeChars.toLocaleString("en-US")} {translate("chars")} · ≈{preview.estTokens.toLocaleString("en-US")} {translate("tok")}
+                  </Badge>
+                ) : (
+                  <Badge variant="warning" size="sm">{selectedSkill.size}</Badge>
+                )}
+              </div>
+              <p className="text-xs text-text-muted">
+                {(metaById.get(selectedSkill.id)?.description || selectedSkill.name)}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted/70">
+                  Routed to
+                </span>
+                {(selectedSkill.agents || []).map((aid) => {
+                  const agent = SKILL_ROUTER_AGENTS.find((a) => a.id === aid);
+                  if (!agent) return null;
+                  return (
+                    <span key={aid} className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-text-main">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      {agent.name}
+                    </span>
+                  );
+                })}
+              </div>
+
+              {preview?.text ? (
+                <>
+                  <pre className="max-h-72 overflow-auto rounded-md border border-border bg-surface px-3 py-2 font-mono text-xs text-text-main">
+                    {preview.text}
+                  </pre>
+                  {notice && (
+                    <p className="text-xs text-emerald-600 dark:text-emerald-400">{notice}</p>
+                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-text-muted">
+                      {translate("Full text readable above · the agent fetches this on demand, never inlined")}.
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      iconRight="content_copy"
+                      onClick={() => copyFetchUrl(selectedSkill)}
+                    >
+                      {translate("Copy fetch URL")}
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                error && <p className="text-xs text-red-500">{error}</p>
+              )}
+            </div>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+}
