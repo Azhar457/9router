@@ -13,7 +13,7 @@
 //
 // Output is a strict JSON array; each entry is "Apply"-able in one click.
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { ModelPicker } from "@/shared/components";
 
 const TASKS = [
@@ -23,19 +23,74 @@ const TASKS = [
   { id: "prune", label: "Prune unused" },
 ];
 
+function normalizeV1Model(model) {
+  const rawId = typeof model === "string" ? model : model?.id || "";
+  if (!rawId) return null;
+  if (model?.kind && model.kind !== "llm") return null;
+  if (/\/(search|fetch)$/.test(rawId)) return null;
+  const ownedBy = (typeof model === "object" && model?.owned_by) || rawId.split("/")[0] || "unknown";
+  const shortName = rawId.includes("/") ? rawId.slice(rawId.indexOf("/") + 1) : rawId;
+  return {
+    id: rawId,
+    requestModel: rawId,
+    name: shortName,
+    providerId: ownedBy,
+    providerName: ownedBy,
+    connections: Math.max(0, Number(model?.connections) || 0),
+  };
+}
+
 export default function SkillLibraryTidy({ catalog }) {
-  const [model, setModel] = useState(null);
+  const [providerGroups, setProviderGroups] = useState([]);
+  const [selectedModels, setSelectedModels] = useState([]);
   const [task, setTask] = useState("dedupe");
   const [results, setResults] = useState(null);
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/v1/models", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { data: [] }))
+      .then((payload) => {
+        if (cancelled) return;
+        const seen = new Set();
+        const groups = new Map();
+        for (const raw of Array.isArray(payload?.data) ? payload.data : []) {
+          const model = normalizeV1Model(raw);
+          if (!model || seen.has(model.id)) continue;
+          seen.add(model.id);
+          if (!groups.has(model.providerId)) {
+            groups.set(model.providerId, {
+              providerId: model.providerId,
+              providerName: model.providerName,
+              models: [],
+            });
+          }
+          groups.get(model.providerId).models.push(model);
+        }
+        const normalized = Array.from(groups.values())
+          .map((g) => ({ ...g, models: g.models.sort((a, b) => a.name.localeCompare(b.name)) }))
+          .sort((a, b) => a.providerName.localeCompare(b.providerName));
+        setProviderGroups(normalized);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  const modelById = useMemo(() => {
+    const m = new Map();
+    for (const g of providerGroups) for (const mod of g.models) m.set(mod.id, mod);
+    return m;
+  }, [providerGroups]);
+
   const run = async () => {
-    if (!model || !model.requestModel) {
+    if (selectedModels.length === 0) {
       setErr("Pick a model first");
       return;
     }
+    const model = modelById.get(selectedModels[0]);
     setBusy(true);
     setErr("");
     setRaw("");
@@ -155,10 +210,18 @@ export default function SkillLibraryTidy({ catalog }) {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <ModelPicker value={model} onChange={setModel} />
-        </div>
+      <div className="min-w-0 flex-1">
+        <ModelPicker
+          groups={providerGroups}
+          selected={selectedModels}
+          onToggle={(id) =>
+            setSelectedModels((prev) =>
+              prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+            )
+          }
+          onClear={() => setSelectedModels([])}
+          placeholder="Pick a model to tidy with…"
+        />
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -179,7 +242,7 @@ export default function SkillLibraryTidy({ catalog }) {
         ))}
         <button
           type="button"
-          disabled={busy || !model}
+          disabled={busy || selectedModels.length === 0}
           onClick={run}
           className="ml-auto rounded border border-primary/40 bg-primary/10 px-3 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/20 disabled:opacity-50"
         >
@@ -189,7 +252,7 @@ export default function SkillLibraryTidy({ catalog }) {
 
       {err && <p className="text-[11px] text-red-400">{err}</p>}
 
-      {busy && <p className="text-[11px] text-text-muted">Asking the provider…</p>}
+      {busy && <p className="text-[11px] text-text-muted">Asking {modelById.get(selectedModels[0])?.name || "provider"}…</p>}
 
       {results !== null && !busy && (
         <div className="max-h-64 overflow-y-auto rounded border border-border-subtle bg-surface/40 p-2">
