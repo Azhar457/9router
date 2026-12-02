@@ -537,6 +537,45 @@ export default function SkillsRouterTabClient() {
       .sort((a, b) => b.rows.length - a.rows.length);
   }, [catalog]);
 
+  // Library search: 1269 rows is too many to scan by eye, so the grid filters by
+  // name/description and the count badge shows how many are left.
+  const [libQuery, setLibQuery] = useState("");
+  const libRows = useMemo(() => {
+    const needle = libQuery.trim().toLowerCase();
+    if (!needle) return catalog;
+    return catalog.filter(
+      (r) =>
+        (r.name || "").toLowerCase().includes(needle) ||
+        (r.id || "").toLowerCase().includes(needle) ||
+        (r.description || "").toLowerCase().includes(needle)
+    );
+  }, [catalog, libQuery]);
+
+  const libGroups = useMemo(() => {
+    const byCat = new Map();
+    for (const row of libRows) {
+      const cat = row.cat || "other";
+      if (!byCat.has(cat)) byCat.set(cat, []);
+      byCat.get(cat).push(row);
+    }
+    const labels = {
+      hermes: "Hermes skills",
+      claude: "Claude Code skills",
+      opencode: "OpenCode skills",
+      egm: "EGM (Elephant-Goldfish)",
+      agents: "Shared agents skills",
+      repo: "Bundled skills",
+      other: "Other",
+    };
+    return [...byCat.entries()]
+      .map(([cat, rows]) => ({
+        cat,
+        label: labels[cat] || cat,
+        rows: rows.sort((a, b) => a.name.localeCompare(b.name)),
+      }))
+      .sort((a, b) => b.rows.length - a.rows.length);
+  }, [libRows]);
+
   const selectedSkill = SKILL_ROUTER_FLAT.find((s) => s.id === selected) || null;
 
   const [loaded, setLoaded] = useState({ key: null, preview: null, error: "" });
@@ -665,47 +704,64 @@ export default function SkillsRouterTabClient() {
         elev
       >
         <div className="flex flex-col gap-4">
-          {liveGroups.map((group) => (
-            <div key={group.cat} className="flex flex-col gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-text-main">
-                <span className="material-symbols-outlined text-[16px] text-primary">folder</span>
-                {group.label}
-                <Badge variant="info" size="sm">{group.rows.length}</Badge>
-              </h3>
-              <div className="flex flex-col">
-                {group.rows.map((item) => (
-                  <a
-                    key={item.id}
-                    href="/dashboard/skills-router"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setSelected(item.id);
-                    }}
-                    className={cn(
-                      "-mx-3 flex items-center justify-between gap-2 rounded-md px-3 py-2 text-left transition-colors",
-                      "border-b border-border-subtle last:border-b-0",
-                      selected === item.id
-                        ? "bg-primary/10 ring-1 ring-primary/40"
-                        : "hover:bg-surface-2/50"
-                    )}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="text-sm font-medium text-text-main">{item.name}</span>
-                      {item.description && (
-                        <span className="ml-2 text-xs text-text-muted">
-                          {item.description.slice(0, 90)}
-                          {item.description.length > 90 ? "…" : ""}
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={libQuery}
+              onChange={(e) => setLibQuery(e.target.value)}
+              placeholder={translate("Search 1269 skills by name or description…")}
+              className="min-w-0 flex-1 rounded border border-border-subtle bg-surface px-2 py-1 text-[12px] text-text-main placeholder:text-text-muted/60 focus:border-primary focus:outline-none sm:max-w-sm"
+            />
+            <span className="font-mono text-[11px] text-text-muted">
+              {libRows.length.toLocaleString("en-US")} {translate("shown")}
+            </span>
+          </div>
+
+          {/* The library scrolls inside its own box: 1269 skills would otherwise push
+              the preview panel a screen and a half down the page. */}
+          <div className="max-h-[30rem] overflow-y-auto rounded-lg border border-border-subtle bg-surface/20 p-2">
+            <div className="flex flex-col gap-3">
+              {libGroups.map((group) => (
+                <div key={group.cat} className="flex flex-col gap-2">
+                  <h3 className="sticky top-0 z-10 flex items-center gap-2 bg-surface/95 px-1 py-1 text-sm font-semibold text-text-main backdrop-blur">
+                    <span className="material-symbols-outlined text-[16px] text-primary">folder</span>
+                    {group.label}
+                    <Badge variant="info" size="sm">{group.rows.length}</Badge>
+                  </h3>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+                    {group.rows.map((item) => (
+                      <a
+                        key={item.id}
+                        href="/dashboard/skills-router"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setSelected(item.id);
+                        }}
+                        title={item.description || item.name}
+                        className={cn(
+                          "flex min-w-0 flex-col gap-0.5 rounded-md border px-2 py-1.5 text-left transition-colors",
+                          selected === item.id
+                            ? "border-primary/50 bg-primary/10 ring-1 ring-primary/40"
+                            : "border-border-subtle/70 bg-surface/40 hover:border-primary/30 hover:bg-surface-2/60"
+                        )}
+                      >
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[13px] font-medium text-text-main">{item.name}</span>
+                          <span className="shrink-0 font-mono text-[10px] text-text-muted">
+                            {(item.sizeChars / 1024).toFixed(1)}k
+                          </span>
                         </span>
-                      )}
-                    </span>
-                    <span className="shrink-0 text-xs text-text-muted">
-                      {(item.sizeChars / 1024).toFixed(1)}k
-                    </span>
-                  </a>
-                ))}
-              </div>
+                        {item.description && (
+                          <span className="line-clamp-2 text-[11px] leading-snug text-text-muted">
+                            {item.description}
+                          </span>
+                        )}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
+          </div>
 
           {selectedSkill && (
             <div className="flex flex-col gap-2 rounded-lg border border-primary/40 bg-primary/10 p-4">
