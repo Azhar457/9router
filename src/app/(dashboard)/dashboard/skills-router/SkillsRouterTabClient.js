@@ -31,7 +31,24 @@ function buildIndexPrompt(origin) {
   return `Read this skill index and route the right skill to the right agent: ${origin}/api/developer/skill-router`;
 }
 
-function AgentSyncCard() {
+// Live agent state from /api/cli-tools/skill-agent-status. A skill is only useful to
+// the agent that will actually run it, so each row carries the roles (Hermes profiles,
+// OpenCode modes, Claude/OMP subagents) that agent exposes — the router scopes by that.
+const EMPTY_AGENT = { status: "guide", kind: "symlink", path: "", roles: [] };
+
+const roleCount = (roles) => {
+  if (Array.isArray(roles)) return roles.length;
+  if (roles && Array.isArray(roles.roles)) return roles.roles.length;
+  return 0;
+};
+
+const AGENT_STATUS_LABEL = {
+  connected: "Connected",
+  "not-installed": "Not installed",
+  guide: "Guide",
+};
+
+function AgentSyncCard({ agents, agentState, openAgent, setOpenAgent }) {
   const { copied, copy } = useCopyToClipboard(2000);
   const [origin, setOrigin] = useState("");
   const [syncing, setSyncing] = useState(false);
@@ -106,19 +123,111 @@ function AgentSyncCard() {
           <h4 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted/70">
             {translate("Connected agents")}
           </h4>
-          {SKILL_ROUTER_AGENTS.map((a) => (
-            <div key={a.id} className="flex items-center gap-3 rounded-md px-2 py-1.5">
-              <span
-                className={cn(
-                  "h-2 w-2 rounded-full",
-                  a.status === "ready" ? "bg-emerald-500" : "bg-amber-500"
+          {agents.map((a) => {
+            const live = agentState[a.id] || EMPTY_AGENT;
+            const status = live.status || "guide";
+            const nRoles = roleCount(live.roles);
+            const isOpen = openAgent === a.id;
+            const roles = Array.isArray(live.roles)
+              ? live.roles
+              : Array.isArray(live.roles?.roles)
+                ? live.roles.roles
+                : [];
+            const defaultAgent = live.roles?.defaultAgent || null;
+            const statusStyle =
+              status === "connected"
+                ? "bg-emerald-500/15 text-emerald-400"
+                : status === "not-installed"
+                  ? "bg-amber-500/15 text-amber-400"
+                  : "bg-sky-500/15 text-sky-400";
+            const statusLabel =
+              status === "connected"
+                ? translate("Connected")
+                : status === "not-installed"
+                  ? translate("Not installed")
+                  : translate("Guide");
+
+            return (
+              <div key={a.id} className="rounded-md border border-border-subtle/60 bg-surface-2/20">
+                <button
+                  type="button"
+                  onClick={() => setOpenAgent(isOpen ? null : a.id)}
+                  className="flex w-full items-center gap-2 px-2 py-1.5 text-left"
+                >
+                  <span
+                    className={cn(
+                      "h-2 w-2 shrink-0 rounded-full",
+                      status === "connected" ? "bg-emerald-500" : status === "not-installed" ? "bg-amber-500" : "bg-sky-500"
+                    )}
+                  />
+                  <span className="truncate text-sm text-text-main">{a.name}</span>
+                  <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold", statusStyle)}>
+                    {statusLabel}
+                  </span>
+                  {nRoles > 0 && (
+                    <span className="shrink-0 rounded-full bg-surface px-2 py-0.5 text-[10px] text-text-muted">
+                      {nRoles} {translate("roles")}
+                    </span>
+                  )}
+                  <span className="ml-auto shrink-0 font-mono text-[11px] text-text-muted">{live.path || a.dir}</span>
+                  <span className="material-symbols-outlined shrink-0 text-[16px] text-text-muted">
+                    {isOpen ? "expand_less" : "expand_more"}
+                  </span>
+                </button>
+
+                {isOpen && (
+                  <div className="flex flex-col gap-2 border-t border-border-subtle px-2 py-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
+                      <span className="rounded bg-surface px-2 py-0.5">{live.kind || a.kind}</span>
+                      {live.model && (
+                        <span className="rounded bg-surface px-2 py-0.5">
+                          {translate("model")}: <span className="text-text-main">{String(live.model)}</span>
+                        </span>
+                      )}
+                      {defaultAgent && (
+                        <span className="rounded bg-surface px-2 py-0.5">
+                          {translate("default")}: <span className="text-text-main">{defaultAgent}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {roles.length === 0 ? (
+                      <p className="text-[11px] text-text-muted">
+                        {translate("No profiles or modes detected — this agent takes the whole skill set.")}
+                      </p>
+                    ) : (
+                      <>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-text-muted/70">
+                          {translate("Roles")}
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {roles.slice(0, 40).map((role) => {
+                            const rid = typeof role === "string" ? role : role.id;
+                            const rlabel = typeof role === "string" ? role : role.label || role.id;
+                            const rcmd = typeof role === "string" ? null : role.command;
+                            return (
+                              <span
+                                key={rid}
+                                title={rcmd || rlabel}
+                                className="rounded-full bg-surface px-2 py-0.5 text-[10px] text-text-main"
+                              >
+                                {rlabel}
+                              </span>
+                            );
+                          })}
+                          {roles.length > 40 && (
+                            <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] text-text-muted">
+                              +{roles.length - 40}
+                            </span>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 )}
-              />
-              <span className="text-sm text-text-main">{a.name}</span>
-              <Badge variant="info" size="sm">{a.kind}</Badge>
-              <span className="ml-auto font-mono text-[11px] text-text-muted">{a.dir}</span>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       </div>
     </Card>
@@ -128,6 +237,8 @@ function AgentSyncCard() {
 export default function SkillsRouterTabClient() {
   const [selected, setSelected] = useState("");
   const [catalog, setCatalog] = useState([]);
+  const [agentState, setAgentState] = useState({});
+  const [openAgent, setOpenAgent] = useState(null);
   const [, setLocaleTick] = useState(0);
 
   useEffect(() => {
@@ -139,6 +250,14 @@ export default function SkillsRouterTabClient() {
       })
       .catch(() => {
         /* fail-open */
+      });
+    fetch("/api/cli-tools/skill-agent-status")
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((d) => {
+        if (!cancelled) setAgentState(d && typeof d === "object" ? d : {});
+      })
+      .catch(() => {
+        /* fail-open: rows fall back to "guide" */
       });
     return () => {
       cancelled = true;
@@ -188,6 +307,9 @@ export default function SkillsRouterTabClient() {
   const preview = loaded.key === selected ? loaded.preview : null;
   const error = loaded.key === selected ? loaded.error : "";
 
+  const agents = SKILL_ROUTER_AGENTS;
+  const connectedCount = agents.filter((a) => (agentState[a.id]?.status || "guide") === "connected").length;
+
   useEffect(() => {
     if (!selected) return;
     let cancelled = false;
@@ -230,8 +352,8 @@ export default function SkillsRouterTabClient() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
-          { label: "TOTAL SKILLS", value: SKILL_ROUTER_STATS.totalSkills, delta: "+12 this week", color: "text-emerald-500" },
-          { label: "ACTIVE AGENTS", value: SKILL_ROUTER_STATS.activeAgents, delta: "all connected", color: "text-emerald-500" },
+          { label: "TOTAL SKILLS", value: catalog.length || SKILL_ROUTER_STATS.totalSkills, delta: `${liveGroups.length} sources`, color: "text-emerald-500" },
+          { label: "ACTIVE AGENTS", value: connectedCount, delta: `${agents.length} targets`, color: "text-emerald-500" },
           { label: "ROUTED TODAY", value: SKILL_ROUTER_STATS.routedToday.toLocaleString(), delta: "↑ 18%", color: "text-emerald-500" },
           { label: "SYNC STATUS", value: SKILL_ROUTER_STATS.syncStatus, delta: SKILL_ROUTER_STATS.lastRun, color: "text-sky-500" },
         ].map((c) => (
@@ -243,7 +365,12 @@ export default function SkillsRouterTabClient() {
         ))}
       </div>
 
-      <AgentSyncCard />
+      <AgentSyncCard
+        agents={agents}
+        agentState={agentState}
+        openAgent={openAgent}
+        setOpenAgent={setOpenAgent}
+      />
 
       <Card
         title="Skill Library"
