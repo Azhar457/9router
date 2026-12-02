@@ -16,6 +16,7 @@ import {
 } from "@/shared/lib/skillRouterManifest";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { onLocaleChange, translate } from "@/i18n/runtime";
+import SkillLibraryTidy from "./SkillLibraryTidy";
 
 function buildRawUrl(origin, id) {
   if (!origin || !id) return "";
@@ -704,6 +705,7 @@ export default function SkillsRouterTabClient() {
         elev
       >
         <div className="flex flex-col gap-4">
+          <SkillLibraryTidy catalog={catalog} />
           <div className="flex flex-wrap items-center gap-2">
             <input
               value={libQuery}
