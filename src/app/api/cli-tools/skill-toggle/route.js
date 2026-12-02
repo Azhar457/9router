@@ -26,9 +26,9 @@ export async function GET(req) {
   if (!agentId) {
     return NextResponse.json({ error: "agent is required" }, { status: 400 });
   }
-  if (!AGENT_IDS_EXPORTED.includes(agentId)) {
+  if (!AGENT_IDS_EXPORTED.includes(agentId) && agentId !== "claude-code") {
     return NextResponse.json(
-      { error: `Unknown agent "${agentId}". Allowed: ${AGENT_IDS_EXPORTED.join(", ")}` },
+      { error: `Unknown agent "${agentId}". Allowed: ${AGENT_IDS_EXPORTED.join(", ")}, claude-code` },
       { status: 400 }
     );
   }
@@ -45,9 +45,9 @@ export async function POST(req) {
   }
 
   const { agentId, skillId, skillIds, enabled } = body || {};
-  if (!agentId || !AGENT_IDS_EXPORTED.includes(agentId)) {
+  if (!agentId || (!AGENT_IDS_EXPORTED.includes(agentId) && agentId !== "claude-code")) {
     return NextResponse.json(
-      { error: `Unknown agent "${agentId}". Allowed: ${AGENT_IDS_EXPORTED.join(", ")}` },
+      { error: `Unknown agent "${agentId}". Allowed: ${AGENT_IDS_EXPORTED.join(", ")}, claude-code` },
       { status: 400 }
     );
   }

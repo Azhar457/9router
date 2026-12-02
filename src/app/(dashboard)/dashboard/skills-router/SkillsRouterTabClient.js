@@ -6,6 +6,7 @@
 // /api/developer/skill-router against the local skill roots.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Badge, Button, Card } from "@/shared/components";
 import { cn } from "@/shared/utils/cn";
 import {
@@ -446,6 +447,14 @@ function AgentSyncCard({ agents, agentState, openAgent, setOpenAgent }) {
                     )}
 
                     <AgentSkillToggles agentId={a.id} agentLabel={a.name} />
+
+                    <Link
+                      href={`/dashboard/skills-router/agents/${a.id}`}
+                      className="inline-flex w-fit items-center gap-1 rounded border border-primary/40 bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">tune</span>
+                      {translate("Manage skills for this agent")}
+                    </Link>
                   </div>
                 )}
               </div>

@@ -16,6 +16,13 @@ import { homedir } from "node:os";
 
 const AGENT_IDS = ["opencode", "claude", "omp", "pi", "hermes"];
 
+// The sync layer and the manifest call Claude Code "claude-code"; the state file and
+// the dashboard call it "claude". Normalise on the way in so a toggle written by one
+// is read by the other — without this, disabling a skill for Claude Code silently did
+// nothing because the sync looked under a different key.
+const ALIASES = { "claude-code": "claude" };
+const canon = (agentId) => ALIASES[agentId] || agentId;
+
 const statePath = () => {
   const override = process.env["9ROUTER_SKILL_STATE"];
   if (override) return override;
@@ -60,38 +67,40 @@ const disabledSet = (agentId) => {
   return new Set(Array.isArray(list) ? list : []);
 };
 
-export const isSkillEnabled = (agentId, skillId) => !disabledSet(agentId).has(skillId);
+export const isSkillEnabled = (agentId, skillId) => !disabledSet(canon(agentId)).has(skillId);
 
 export function setSkillEnabled(agentId, skillId, enabled) {
-  if (!AGENT_IDS.includes(agentId) || typeof skillId !== "string" || !skillId) return false;
+  if (!AGENT_IDS.includes(canon(agentId)) || typeof skillId !== "string" || !skillId) return false;
+  const id = canon(agentId);
   const state = load();
-  if (!state.agents[agentId]) state.agents[agentId] = [];
-  const list = new Set(state.agents[agentId]);
+  if (!state.agents[id]) state.agents[id] = [];
+  const list = new Set(state.agents[id]);
   if (enabled) list.delete(skillId);
   else list.add(skillId);
-  state.agents[agentId] = [...list].sort();
+  state.agents[id] = [...list].sort();
   persist();
   return true;
 }
 
 export function setAgentSkills(agentId, skillIds, enabled) {
-  if (!AGENT_IDS.includes(agentId) || !Array.isArray(skillIds)) return false;
+  if (!AGENT_IDS.includes(canon(agentId)) || !Array.isArray(skillIds)) return false;
+  const id = canon(agentId);
   const state = load();
-  if (!state.agents[agentId]) state.agents[agentId] = [];
-  const list = new Set(state.agents[agentId]);
+  if (!state.agents[id]) state.agents[id] = [];
+  const list = new Set(state.agents[id]);
   for (const id of skillIds) {
     if (typeof id !== "string" || !id) continue;
     if (enabled) list.delete(id);
     else list.add(id);
   }
-  state.agents[agentId] = [...list].sort();
+  state.agents[id] = [...list].sort();
   persist();
   return true;
 }
 
 export const getAgentState = (agentId) => ({
   agentId,
-  disabled: [...disabledSet(agentId)],
+  disabled: [...disabledSet(canon(agentId))],
   enabledCount: null,
 });
 

@@ -185,8 +185,34 @@ export async function GET(req) {
     });
   }
 
-  // Remote mode: ?repo=<id> — one of the five featured repos.
+  // Remote mode: ?repo=<id> — one of the featured repos. ?repo=all imports every
+  // featured repo in sequence (the "Import all" bulk action).
   const repoId = url.searchParams.get("repo");
+  if (repoId === "all") {
+    const results = [];
+    for (const r of FEATURED_REPOS) {
+      const targetDir = join(root, r.repo.split("/")[1]);
+      try {
+        let mode;
+        try {
+          mode = await gitImport(r, targetDir);
+        } catch {
+          mode = await archiveImport(r, targetDir);
+        }
+        results.push({ repo: r.id, mode, skillsImported: countSkills(targetDir), ok: true });
+      } catch (e) {
+        results.push({ repo: r.id, ok: false, error: e.message });
+      }
+    }
+    const okCount = results.filter((r) => r.ok).length;
+    return NextResponse.json({
+      ok: okCount === FEATURED_REPOS.length,
+      repo: "all",
+      results,
+      imported: okCount,
+      total: FEATURED_REPOS.length,
+    });
+  }
   const repo = FEATURED_REPOS.find((r) => r.id === repoId);
   if (!repo) {
     return NextResponse.json(
