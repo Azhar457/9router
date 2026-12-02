@@ -16,6 +16,7 @@
 // in memory — fail-open, same contract as strixPayloads.js.
 
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -39,10 +40,10 @@ function resolveThisDir() {
 const THIS_DIR = resolveThisDir();
 const REPO_ROOT = join(THIS_DIR, "..", "..");
 
-// The five upstream skill repos the router treats as "featured": each becomes a card
-// linking to its official source, and every skill that came from one is flagged so the
-// UI can group them. Matching is by path segment, never an absolute path — that is what
-// keeps a fresh checkout working on Windows, macOS and Linux alike.
+// Every upstream skill repo the router treats as "featured": each becomes a card that
+// links to its official source and can be imported, and every skill that came from one
+// is flagged so the UI can group and recommend them. Matching is by path segment, never
+// an absolute path — that is what keeps a fresh checkout working on Windows/macOS/Linux.
 export const FEATURED_REPOS = [
   {
     id: "impeccable",
@@ -84,7 +85,52 @@ export const FEATURED_REPOS = [
     match: ["elephant-goldfish-model", "marketplaces/egm", "/egm/"],
     blurb: "Google plugin — the elephant drafts the design spec, the goldfish reviews it with fresh eyes.",
   },
+  // Design / anti-AI-slop skills. These are the ones the dashboard recommends
+  // installing together: frontend-design builds, taste-skill gates, hallmark
+  // audits, unslop cleans, ui-ux-pro-max generates the design system.
+  {
+    id: "frontend-design",
+    name: "Frontend Design",
+    repo: "anthropics/skills",
+    url: "https://github.com/anthropics/skills",
+    match: ["skills/frontend-design", "/frontend-design/"],
+    blurb: "Anthropic — distinctive visual design, deliberate type, no templated defaults.",
+  },
+  {
+    id: "taste-skill",
+    name: "Taste Skill (design-taste-frontend)",
+    repo: "Leonxlnx/taste-skill",
+    url: "https://github.com/Leonxlnx/taste-skill",
+    match: ["taste-skill"],
+    blurb: "Anti-slop gate — real photos, hero moments, quiet micro-interactions, pass the checker.",
+  },
+  {
+    id: "unslop",
+    name: "Unslop",
+    repo: "heydamir/unslop",
+    url: "https://github.com/heydamir/unslop",
+    match: ["skills/unslop", "/unslop/"],
+    blurb: "Turns vibecoded AI-looking UI into a designed interface — spacing, color, type, copy, motion.",
+  },
+  {
+    id: "ui-ux-pro-max",
+    name: "UI/UX Pro Max",
+    repo: "nextlevelbuilder/ui-ux-pro-max-skill",
+    url: "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+    match: ["ui-ux-pro-max", "marketplaces/ui-ux-pro-max-skill"],
+    blurb: "Design-system generator — pick style, palette and font pairing from the database.",
+  },
 ];
+
+// Also scan an agent's plugin marketplace skills when that agent is Claude Code, so
+// skills installed through `/plugin marketplace` are visible in the router. The path
+// is built from homedir() + os-specific segment, never an absolute literal, so this
+// works the same on Windows/macOS/Linux. A missing dir is simply skipped.
+function marketplaceRoot() {
+  if (process.platform === "win32") return join(process.env["APPDATA"] || "", "Claude", "plugins");
+  if (process.platform === "darwin") return join(homedir(), "Library", "Claude", "plugins");
+  return join(homedir(), ".claude", "plugins");
+}
 
 // Which featured repo (if any) a skill path belongs to.
 function featuredFor(file) {
@@ -95,6 +141,29 @@ function featuredFor(file) {
   return null;
 }
 
+// Recommend a small set of skills to install together, for each goal. The router
+// serves this so a user who has nothing installed knows exactly what to import first.
+export const FEATURED_RECOMMENDATIONS = [
+  {
+    id: "design-anti-slop",
+    title: "Build a UI that doesn't look AI-generated",
+    skillIds: ["frontend-design", "design-taste-frontend", "hallmark", "unslop", "ui-ux-pro-max", "impeccable"],
+    blurb: "frontend-design builds · taste-skill gates · hallmark audits · unslop cleans · ui-ux-pro-max generates the design system · impeccable polishes.",
+  },
+  {
+    id: "workflow-coding",
+    title: "Structured coding workflow (plan → build → review)",
+    skillIds: ["superpowers"],
+    blurb: "superpowers is a framework: brainstorming → writing-plans → executing-plans, then a review sub-skill.",
+  },
+  {
+    id: "modern-web",
+    title: "Modern browser APIs & accessibility",
+    skillIds: ["modern-web-guidance"],
+    blurb: "GoogleChrome guidance — modern web platform features, a11y baselines, current best practices.",
+  },
+];
+
 function skillRoots() {
   if (process.env["9ROUTER_SKILL_DISABLE"] === "1") return [];
   const roots = [];
@@ -104,13 +173,47 @@ function skillRoots() {
     return roots;
   }
   const home = homedir();
+  const claudePlugins = marketplaceRoot();
   roots.push(
     join(home, ".agents", "skills"),
     join(home, ".claude", "skills"),
     join(home, ".config", "opencode", "skills"),
-    join(home, ".claude", "plugins", "marketplaces", "egm", "skills"),
+    // Claude Code plugin-marketplace skills: <plugins>/marketplaces/*/skills
+    join(claudePlugins, "marketplaces", "egm", "skills"),
+    join(claudePlugins, "marketplaces", "ui-ux-pro-max-skill", ".claude", "skills"),
     join(home, ".hermes", "skills"),
   );
+  // Any other marketplace the user added via `/plugin marketplace add`.
+  try {
+    const mk = join(claudePlugins, "marketplaces");
+    for (const m of readdirSync(mk)) {
+      for (const sub of ["skills", ".claude/skills"]) {
+        const p = join(mk, m, ...sub.split("/"));
+        if (existsSync(p)) roots.push(p);
+      }
+    }
+  } catch {
+    /* no marketplace dir yet — fine */
+  }
+  // Each agent's own skill dirs are scanned shallowly too, so a skill symlinked
+  // in from a marketplace (e.g. unslop -> agent-skills-src) resolves to the real
+  // dir and gets picked up even if its path no longer contains "skills/".
+  for (const agentDir of [
+    join(home, ".agents", "skills"),
+    join(home, ".hermes", "skills"),
+    join(home, ".claude", "skills"),
+    join(home, ".config", "opencode", "skills"),
+  ]) {
+    try {
+      for (const e of readdirSync(agentDir, { withFileTypes: true })) {
+        if (e.isDirectory() && existsSync(join(agentDir, e.name, "SKILL.md"))) {
+          roots.push(join(agentDir, e.name));
+        }
+      }
+    } catch {
+      /* missing dir */
+    }
+  }
   roots.push(join(REPO_ROOT, "skills"));
   return roots.filter((d) => existsSync(d));
 }
@@ -178,6 +281,31 @@ function walkSkills(dir, acc, cat, depth = 0) {
 
 let cache = null;
 
+// List a directory's entries, tolerating a missing/unreadable dir.
+function safeReaddir(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+function isSymlink(p) {
+  try {
+    return lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function realpath(p) {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
 function build() {
   const acc = [];
   const home = homedir();
@@ -200,6 +328,42 @@ function build() {
     if (seen.has(r.id)) continue;
     seen.add(r.id);
     rows.push(r);
+  }
+  // A symlinked skill dir (e.g. unslop -> agent-skills-src/unslop) is skipped by
+  // readdirSync's isDirectory() check, so resolve any symlink roots explicitly.
+  const home2 = homedir();
+  for (const root of roots) {
+    for (const e of safeReaddir(root)) {
+      const full = join(root, e.name);
+      if (!isSymlink(full)) continue;
+      const real = realpath(full);
+      if (!existsSync(join(real, "SKILL.md"))) continue;
+      if (seen.has(e.name)) continue;
+      try {
+        const raw = readFileSync(join(real, "SKILL.md"), "utf8");
+        const fm = parseFrontMatter(raw);
+        let cat = "repo";
+        if (root === join(home2, ".agents", "skills")) cat = "agents";
+        else if (root === join(home2, ".claude", "skills")) cat = "claude";
+        else if (root === join(home2, ".config", "opencode", "skills")) cat = "opencode";
+        else if (root === join(home2, ".hermes", "skills")) cat = "hermes";
+        else if (root.includes("egm") || root.includes("marketplaces")) cat = "egm";
+        seen.add(e.name);
+        rows.push({
+          id: e.name,
+          name: (fm.name || e.name).trim(),
+          description: (fm.description || "").trim(),
+          cat,
+          sizeChars: raw.length,
+          estTokens: Math.round(raw.length / 4),
+          path: real,
+          text: raw,
+          featured: featuredFor(real),
+        });
+      } catch {
+        // unreadable — skip
+      }
+    }
   }
   return rows;
 }

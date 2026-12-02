@@ -3,8 +3,10 @@ import {
   getSkillRouterEntries,
   getSkillRouterEntry,
   FEATURED_REPOS,
+  FEATURED_RECOMMENDATIONS,
 } from "open-sse/skills/skillRouterRegistry.js";
 import { isSkillEnabled } from "open-sse/skills/enabledSkills.js";
+import { getSkillText, tokenSavings } from "open-sse/skills/skillCompress.js";
 
 export const dynamic = "force-dynamic";
 
@@ -39,8 +41,18 @@ export async function GET(request) {
         headers: { "Content-Type": "text/plain; charset=utf-8" },
       });
     }
-    return new Response(row.text, {
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    // ?form=raw serves the original SKILL.md; the default serves the compressed +
+    // cached form (same text the agent would get through the token saver). The
+    // header reports which one this is, so a client can tell cached from uncached.
+    const form = url.searchParams.get("form") === "raw" ? "raw" : "cached";
+    const out = getSkillText(row.text, form);
+    return new Response(out.text, {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "X-Skill-Form": out.form,
+        "X-Skill-Cache": out.cacheHit ? "hit" : "miss",
+        "X-Skill-Tokens": String(out.estTokens),
+      },
     });
   }
 
@@ -48,9 +60,22 @@ export async function GET(request) {
 
   if (format === "json") {
     const agent = url.searchParams.get("agent");
+    // Recommendations: which skills to install together for a goal, filtered to what
+    // this install actually has so a recommendation never points at a missing skill.
+    const present = new Set(rows.map((r) => r.id));
+    const recommendations = FEATURED_RECOMMENDATIONS.map((rec) => ({
+      ...rec,
+      skills: rec.skillIds
+        .filter((id) => present.has(id))
+        .map((id) => {
+          const row = rows.find((x) => x.id === id);
+          return row ? { id, name: row.name, featured: row.featured || null } : { id, name: id };
+        }),
+    }));
     return Response.json({
       total: rows.length,
       featured: FEATURED_REPOS,
+      recommendations,
       rows: rows.map((r) => {
         const row = {
           id: r.id,

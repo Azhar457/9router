@@ -1,19 +1,23 @@
-// Import a skill repository from its official GitHub source.
+// Import a skill repository from its official GitHub source, or from a local folder.
 //
-// Cross-platform: on POSIX we prefer a sparse `git clone --depth 1` (only the skills
-// path is downloaded); on Windows, or when git is missing / the network is blocked, we
-// fall back to downloading the archive with the platform fetch (Node 18+). The result
-// lands in the default skill root (or 9ROUTER_SKILL_DIR when set) and is picked up by
-// the registry on the next call — no restart, no absolute paths, no hardcoded home.
+// Two modes:
+//   ?repo=<id>      → clone one of the five FEATURED_REPOS (git --depth 1, zip fallback)
+//   ?source=<path>  → read skills from a local folder (any agent's skill dir, a custom
+//                     location, a USB drive) and link them into the router's root
 //
-// The URL only ever comes from the five FEATURED_REPOS, so we never hand-fetch an
-// unvalidated remote — the request is `?repo=<id>` where <id> is one of the five.
+// Cross-platform: every path goes through path.join with a homedir() base or an
+// explicit user-supplied path; on Windows the zip fallback uses Expand-Archive, on
+// POSIX `unzip`, and as a last resort `python3 -m zipfile`. No absolute path is baked
+// in, so a fresh checkout on Windows/macOS/Linux behaves the same.
+//
+// The remote is only ever one of the five validated FEATURED_REPOS — we never fetch an
+// arbitrary URL.
 
 import { NextResponse } from "next/server";
 import { assertPayloadAuth } from "@/lib/auth/payloadAuth";
 import { execSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, dirname, basename } from "node:path";
 import { homedir } from "node:os";
 import { FEATURED_REPOS } from "open-sse/skills/skillRouterRegistry";
 
@@ -39,8 +43,65 @@ function runGit(args, opts = {}) {
   }).toString();
 }
 
+// Count SKILL.md files under a directory (best-effort, used for the import summary).
+function countSkills(dir, depth = 0) {
+  if (depth > 5) return 0;
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  let n = 0;
+  for (const e of entries) {
+    if (!e.isDirectory()) continue;
+    if (e.name.startsWith(".") || e.name === "node_modules") continue;
+    const p = join(dir, e.name);
+    if (existsSync(join(p, "SKILL.md"))) n += 1;
+    n += countSkills(p, depth + 1);
+  }
+  return n;
+}
+
+// Link every skill directory under `srcDir` into `targetRoot`. Each skill is a
+// symlink (POSIX) or a directory copy (Windows, where symlink creation needs admin
+// or Developer Mode). Existing entries are left alone — re-importing is safe.
+function linkSkills(srcDir, targetRoot) {
+  const out = { linked: 0, skipped: 0, errors: [] };
+  mkdirSync(targetRoot, { recursive: true });
+  let entries;
+  try {
+    entries = readdirSync(srcDir, { withFileTypes: true });
+  } catch (e) {
+    out.errors.push(`read ${srcDir}: ${e.message}`);
+    return out;
+  }
+  for (const e of entries) {
+    if (!e.isDirectory()) continue;
+    if (e.name.startsWith(".") || e.name === "node_modules") continue;
+    const src = join(srcDir, e.name);
+    if (!existsSync(join(src, "SKILL.md"))) continue;
+    const dest = join(targetRoot, e.name);
+    if (existsSync(dest)) {
+      out.skipped += 1;
+      continue;
+    }
+    try {
+      if (isWindows()) {
+        // Windows: copy (symlink needs elevation). Cheap for skill-sized dirs.
+        execSync(`xcopy "${src}" "${dest}" /E /I /Y`, { stdio: "ignore" });
+      } else {
+        execSync(`ln -s "${src}" "${dest}"`, { stdio: "ignore" });
+      }
+      out.linked += 1;
+    } catch (err) {
+      out.errors.push(`${e.name}: ${err.message}`);
+    }
+  }
+  return out;
+}
+
 async function gitImport(repo, targetDir) {
-  // Try a real clone first — this gives us the whole repo on re-import (cheap, --depth 1).
   try {
     mkdirSync(dirname(targetDir), { recursive: true });
     if (existsSync(targetDir)) {
@@ -50,9 +111,6 @@ async function gitImport(repo, targetDir) {
     runGit(`clone --depth 1 https://github.com/${repo.repo}.git "${targetDir}"`);
     return "cloned";
   } catch (e) {
-    // Fall through to archive download — works on machines where git is not installed,
-    // where a corporate proxy only allows HTTPS, or where the sparse-checkout flag is
-    // missing from a very old git.
     if (e.message && /command not found|ENOENT/i.test(e.message)) {
       return archiveImport(repo, targetDir);
     }
@@ -68,12 +126,9 @@ async function archiveImport(repo, targetDir) {
   const tmp = targetDir + ".zip.tmp";
   const { writeFileSync } = await import("node:fs");
   writeFileSync(tmp, buf);
-  // Prefer a system unzip when present (POSIX), otherwise Node's zlib for the zip.
   try {
     mkdirSync(dirname(targetDir), { recursive: true });
     if (isWindows()) {
-      // PowerShell's Expand-Archive is the portable Windows path.
-      runGit("", {}); // no-op, keep execSync in scope
       const { execFileSync } = await import("node:child_process");
       execFileSync("powershell", [
         "-NoProfile",
@@ -84,7 +139,6 @@ async function archiveImport(repo, targetDir) {
       execFileSync("unzip", ["-q", tmp, "-d", dirname(targetDir)]);
     }
   } catch {
-    // Node-only fallback: no unzip binary at all.
     const { execFileSync } = await import("node:child_process");
     try {
       execFileSync("python3", ["-m", "zipfile", "-e", tmp, dirname(targetDir)]);
@@ -94,8 +148,7 @@ async function archiveImport(repo, targetDir) {
   }
   const { rmSync } = await import("node:fs");
   rmSync(tmp, { force: true });
-  // GitHub extracts to <owner>-<repo>-<branch>/. We move it to targetDir.
-  const { readdirSync, renameSync } = await import("node:fs");
+  const { renameSync } = await import("node:fs");
   const extractName = `${repo.repo.split("/")[0]}-${repo.repo.split("/")[1]}-main`;
   const extracted = join(dirname(targetDir), extractName);
   if (extracted !== targetDir && existsSync(extracted)) {
@@ -107,7 +160,33 @@ async function archiveImport(repo, targetDir) {
 
 export async function GET(req) {
   await assertPayloadAuth(req, (p) => p !== null && p.role === "owner");
-  const repoId = req.nextUrl.searchParams.get("repo");
+  const url = req.nextUrl;
+
+  // Local-folder mode: ?source=<path> — read skills from any folder and link them
+  // into the router's root. This is the "select folder from which agent" path.
+  const source = url.searchParams.get("source");
+  if (source) {
+    const abs = isWindows() ? source : join(homedir(), source.replace(/^~/, ""));
+    if (!existsSync(abs) || !statSync(abs).isDirectory()) {
+      return NextResponse.json({ ok: false, error: `Not a directory: ${abs}` }, { status: 400 });
+    }
+    const root = defaultSkillRoot();
+    const target = join(root, basename(abs));
+    const res = linkSkills(abs, target);
+    return NextResponse.json({
+      ok: res.errors.length === 0,
+      mode: "source",
+      source: abs,
+      path: target,
+      skillsImported: res.linked,
+      skipped: res.skipped,
+      errors: res.errors,
+      next: `Skills under ${target} will appear in the router on the next index read.`,
+    });
+  }
+
+  // Remote mode: ?repo=<id> — one of the five featured repos.
+  const repoId = url.searchParams.get("repo");
   const repo = FEATURED_REPOS.find((r) => r.id === repoId);
   if (!repo) {
     return NextResponse.json(
@@ -139,31 +218,7 @@ export async function GET(req) {
     }
   }
 
-  // Count how many skills came in, so the dashboard can show "imported N skills".
-  let skillsImported = 0;
-  try {
-    const { readdirSync } = await import("node:fs");
-    const scan = (dir, depth = 0) => {
-      if (depth > 5) return;
-      let entries;
-      try {
-        entries = readdirSync(dir, { withFileTypes: true });
-      } catch {
-        return;
-      }
-      for (const e of entries) {
-        if (!e.isDirectory()) continue;
-        if (e.name.startsWith(".") || e.name === "node_modules") continue;
-        const p = join(dir, e.name);
-        if (existsSync(join(p, "SKILL.md"))) skillsImported += 1;
-        scan(p, depth + 1);
-      }
-    };
-    scan(targetDir);
-  } catch {
-    // count is best-effort
-  }
-
+  const skillsImported = countSkills(targetDir);
   return NextResponse.json({
     ok: true,
     repo: repo.id,

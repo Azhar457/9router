@@ -48,35 +48,86 @@ const AGENT_STATUS_LABEL = {
   guide: "Guide",
 };
 
-// The five upstream repos, as cards that link straight to the official source. Nothing
-// here is fetched or cloned by the dashboard — the link is the whole feature, so a user
-// on any OS reads the real README before installing anything.
+// The five upstream repos, as cards that link straight to the official source, plus
+// an import button (clone / zip-fallback) and a "select folder" input that imports
+// skills from any local agent's skill directory.
 function FeaturedRepos({ repos }) {
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [src, setSrc] = useState("");
+
+  const doImport = async (url) => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await fetch(url);
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+      setMsg(`${d.mode === "source" ? "Imported" : "Cloned"} ${d.skillsImported} skills → ${d.path}`);
+    } catch (e) {
+      setMsg(`Failed: ${e.message || e}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!repos || repos.length === 0) return null;
   return (
     <Card
       title={translate("Pre-installed skill repos")}
-      subtitle={translate("Five upstream sources — each card links to the official repository")}
+      subtitle={translate("Five upstream sources — import the one you need, or link from a local agent's skill dir")}
       icon="rocket_launch"
       elev
     >
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {repos.map((repo) => (
-          <a
-            key={repo.id}
-            href={repo.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface-2/30 p-3 transition-colors hover:border-primary/50 hover:bg-surface-2/60"
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {repos.map((repo) => (
+            <div key={repo.id} className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface-2/30 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <a
+                  href={repo.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1 text-sm font-semibold text-text-main hover:text-primary"
+                >
+                  {repo.name}
+                  <span className="material-symbols-outlined text-[14px] text-primary">open_in_new</span>
+                </a>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => doImport(`/api/cli-tools/skill-import?repo=${repo.id}`)}
+                  className="rounded border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary/20 disabled:opacity-50"
+                >
+                  {translate("Import")}
+                </button>
+              </div>
+              <span className="font-mono text-[10px] text-text-muted">{repo.repo}</span>
+              <span className="text-[11px] text-text-muted">{repo.blurb}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-border-subtle bg-surface-2/40 px-3 py-2">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted/70">
+            {translate("Import from folder")}
+          </span>
+          <input
+            value={src}
+            onChange={(e) => setSrc(e.target.value)}
+            placeholder={translate("~/.claude/skills, ~/.config/opencode/skills, /path/to/your/skills")}
+            className="min-w-0 flex-1 rounded border border-border-subtle bg-surface px-2 py-1 font-mono text-[11px] text-text-main placeholder:text-text-muted/60 focus:border-primary focus:outline-none"
+          />
+          <button
+            type="button"
+            disabled={busy || !src.trim()}
+            onClick={() => doImport(`/api/cli-tools/skill-import?source=${encodeURIComponent(src.trim())}`)}
+            className="rounded border border-border-subtle px-3 py-1 text-[11px] font-medium text-text-main hover:bg-surface-2 disabled:opacity-50"
           >
-            <span className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-text-main">{repo.name}</span>
-              <span className="material-symbols-outlined text-[16px] text-primary">open_in_new</span>
-            </span>
-            <span className="font-mono text-[10px] text-text-muted">{repo.repo}</span>
-            <span className="text-[11px] text-text-muted">{repo.blurb}</span>
-          </a>
-        ))}
+            {translate("Link")}
+          </button>
+          {msg && <span className="text-[11px] text-text-muted">{msg}</span>}
+        </div>
       </div>
     </Card>
   );
@@ -410,6 +461,7 @@ export default function SkillsRouterTabClient() {
   const [selected, setSelected] = useState("");
   const [catalog, setCatalog] = useState([]);
   const [featuredRepos, setFeaturedRepos] = useState([]);
+  const [recommendations, setRecommendations] = useState([]);
   const [agentState, setAgentState] = useState({});
   const [openAgent, setOpenAgent] = useState(null);
   const [, setLocaleTick] = useState(0);
@@ -422,6 +474,7 @@ export default function SkillsRouterTabClient() {
         if (cancelled) return;
         setCatalog(Array.isArray(d.rows) ? d.rows : []);
         setFeaturedRepos(Array.isArray(d.featured) ? d.featured : []);
+        setRecommendations(Array.isArray(d.recommendations) ? d.recommendations : []);
       })
       .catch(() => {
         /* fail-open */
@@ -493,9 +546,20 @@ export default function SkillsRouterTabClient() {
         if (res.status === 401) throw new Error("Unauthorized");
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const text = await res.text();
+        // The API reports which form it served (cached/compressed vs raw) and the
+        // token count, so the badge can show real savings instead of an estimate.
+        const form = res.headers.get("X-Skill-Form") || "cached";
+        const cache = res.headers.get("X-Skill-Cache") || "miss";
+        const tok = Number(res.headers.get("X-Skill-Tokens") || 0);
         setLoaded({
           key: selected,
-          preview: { text, sizeChars: text.length, estTokens: Math.round(text.length / 4) },
+          preview: {
+            text,
+            sizeChars: text.length,
+            estTokens: tok || Math.round(text.length / 4),
+            form,
+            cache,
+          },
           error: "",
         });
       })
@@ -530,6 +594,38 @@ export default function SkillsRouterTabClient() {
       </p>
 
       <FeaturedRepos repos={featuredRepos} />
+
+      {recommendations.length > 0 && (
+        <Card
+          title={translate("Recommended combos")}
+          subtitle={translate("What to install together — pick the combo that matches your goal")}
+          icon="recommend"
+        >
+          <div className="flex flex-col gap-3">
+            {recommendations.map((rec) => (
+              <div key={rec.id} className="rounded-lg border border-border-subtle bg-surface-2/30 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-text-main">{rec.title}</span>
+                  <span className="font-mono text-[10px] text-text-muted">{rec.skills.length} {translate("skills")}</span>
+                </div>
+                <p className="mt-1 text-[11px] text-text-muted">{rec.blurb}</p>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {rec.skills.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setSelected(s.id)}
+                      className="rounded border border-border-subtle px-2 py-0.5 text-[10px] font-medium text-text-main hover:bg-surface-2"
+                    >
+                      {s.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
@@ -614,6 +710,13 @@ export default function SkillsRouterTabClient() {
                   </Badge>
                 ) : (
                   <Badge variant="warning" size="sm">{selectedSkill.size}</Badge>
+                )}
+                {preview?.form && (
+                  <Badge variant={preview.form === "cached" ? "success" : "info"} size="sm">
+                    {preview.form === "cached"
+                      ? (preview.cache === "hit" ? translate("cached") : translate("compressed"))
+                      : translate("raw")}
+                  </Badge>
                 )}
               </div>
               <p className="text-xs text-text-muted">
