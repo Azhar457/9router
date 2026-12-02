@@ -120,6 +120,39 @@ export const FEATURED_REPOS = [
     match: ["ui-ux-pro-max", "marketplaces/ui-ux-pro-max-skill"],
     blurb: "Design-system generator — pick style, palette and font pairing from the database.",
   },
+  // Video / audio editing skills and tools.
+  {
+    id: "remotion",
+    name: "Remotion",
+    repo: "remotion-dev/remotion",
+    url: "https://github.com/remotion-dev/remotion",
+    match: ["remotion"],
+    blurb: "Make videos programmatically with React — 14 skills (create, render, captions, maps, studio…).",
+  },
+  {
+    id: "voicestudio",
+    name: "VoiceStudio",
+    repo: "debpalash/VoiceStudio",
+    url: "https://github.com/debpalash/VoiceStudio",
+    match: ["voicestudio"],
+    blurb: "Open-source local ElevenLabs alternative — voice cloning, design, dubbing, transcription, audiobooks.",
+  },
+  {
+    id: "whisperx",
+    name: "WhisperX",
+    repo: "m-bain/whisperX",
+    url: "https://github.com/m-bain/whisperX",
+    match: ["whisperx", "whisperX"],
+    blurb: "Fast ASR with word-level timestamps and speaker diarization (70x realtime).",
+  },
+  {
+    id: "ffmpeg",
+    name: "FFmpeg",
+    repo: "FFmpeg/FFmpeg",
+    url: "https://github.com/FFmpeg/FFmpeg",
+    match: ["ffmpeg"],
+    blurb: "Multimedia toolkit — video/audio conversion, filtering, streaming, format processing.",
+  },
 ];
 
 // Also scan an agent's plugin marketplace skills when that agent is Claude Code, so
@@ -161,6 +194,12 @@ export const FEATURED_RECOMMENDATIONS = [
     title: "Modern browser APIs & accessibility",
     skillIds: ["modern-web-guidance"],
     blurb: "GoogleChrome guidance — modern web platform features, a11y baselines, current best practices.",
+  },
+  {
+    id: "video-audio",
+    title: "Video & audio production",
+    skillIds: ["remotion", "voicestudio", "whisperx", "ffmpeg"],
+    blurb: "Remotion builds video with React · VoiceStudio clones/dubs voices · WhisperX transcribes with timestamps · FFmpeg processes formats.",
   },
 ];
 
