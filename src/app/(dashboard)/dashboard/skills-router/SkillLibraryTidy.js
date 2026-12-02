@@ -44,6 +44,7 @@ export default function SkillLibraryTidy({ catalog }) {
   const [providerGroups, setProviderGroups] = useState([]);
   const [selectedModels, setSelectedModels] = useState([]);
   const [task, setTask] = useState("dedupe");
+  const [scope, setScope] = useState("all"); // "all" | "global" | agentId
   const [results, setResults] = useState(null);
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
@@ -168,21 +169,27 @@ export default function SkillLibraryTidy({ catalog }) {
   };
 
   const applyDedupe = async (a, b) => {
-    // Disable the duplicate (the later id in sort order) — the user can undo in
-    // the per-agent detail page.
-    await fetch("/api/cli-tools/skill-toggle", {
+    const body = scope === "global"
+      ? { skillIds: [b], enabled: false }
+      : { agentId: scope, skillIds: [b], enabled: false };
+    const url = scope === "global" ? "/api/cli-tools/skill-toggle-global" : "/api/cli-tools/skill-toggle";
+    await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ agentId: "all", skillIds: [b], enabled: false }),
+      body: JSON.stringify(body),
     });
     setResults((prev) => prev.filter((r) => !(r.a === a && r.b === b)));
   };
 
   const applyPrune = async (id) => {
-    await fetch("/api/cli-tools/skill-toggle", {
+    const body = scope === "global"
+      ? { skillId: id, enabled: false }
+      : { agentId: scope, skillId: id, enabled: false };
+    const url = scope === "global" ? "/api/cli-tools/skill-toggle-global" : "/api/cli-tools/skill-toggle";
+    await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ agentId: "all", skillIds: [id], enabled: false }),
+      body: JSON.stringify(body),
     });
     setResults((prev) => prev.filter((r) => r.id !== id));
   };
@@ -224,7 +231,7 @@ export default function SkillLibraryTidy({ catalog }) {
         />
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         {TASKS.map((t) => (
           <button
             key={t.id}
@@ -240,11 +247,25 @@ export default function SkillLibraryTidy({ catalog }) {
             {t.label}
           </button>
         ))}
+        <select
+          value={scope}
+          onChange={(e) => setScope(e.target.value)}
+          disabled={busy}
+          className="ml-auto rounded border border-border-subtle bg-surface px-1.5 py-0.5 text-[11px] text-text-main disabled:opacity-50"
+        >
+          <option value="all">All agents</option>
+          <option value="global">Global (root)</option>
+          <option value="opencode">OpenCode</option>
+          <option value="claude">Claude Code</option>
+          <option value="omp">Oh My Pi</option>
+          <option value="pi">Pi agent</option>
+          <option value="hermes">Hermes</option>
+        </select>
         <button
           type="button"
           disabled={busy || selectedModels.length === 0}
           onClick={run}
-          className="ml-auto rounded border border-primary/40 bg-primary/10 px-3 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/20 disabled:opacity-50"
+          className="rounded border border-primary/40 bg-primary/10 px-3 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/20 disabled:opacity-50"
         >
           {busy ? "Running…" : "Run"}
         </button>
