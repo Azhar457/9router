@@ -16,6 +16,7 @@ import { existsSync, lstatSync, mkdirSync, readlinkSync, rmSync, symlinkSync, wr
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getSkillRouterEntries } from "./skillRouterRegistry.js";
+import { isSkillEnabled } from "./enabledSkills.js";
 
 const SYMLINK_TARGETS = [
   { id: "opencode", dir: () => join(homedir(), ".config", "opencode", "skills") },
@@ -90,9 +91,12 @@ export function syncSkills({ dryRun = false } = {}) {
 
   for (const t of SYMLINK_TARGETS) {
     const dir = t.dir();
-    const counts = { created: 0, ok: 0, "skipped-existing-dir": 0 };
+    const counts = { created: 0, ok: 0, "skipped-existing-dir": 0, disabled: 0 };
+    // Only link the skills this agent actually has enabled — the on/off switches are the
+    // slice control that keeps 358 skills from flooding an agent that only wants a few.
+    const enabledRows = rows.filter((r) => isSkillEnabled(t.id, r.id));
     if (!dryRun) mkdirSync(dir, { recursive: true });
-    for (const r of rows) {
+    for (const r of enabledRows) {
       try {
         const res = dryRun ? "ok" : linkOne(dir, r.id, r.path);
         counts[res] = (counts[res] || 0) + 1;
@@ -100,19 +104,21 @@ export function syncSkills({ dryRun = false } = {}) {
         errors.push(`${t.id}/${r.id}: ${e.message}`);
       }
     }
+    counts.disabled = rows.length - enabledRows.length;
     targets.push({ id: t.id, dir, kind: "symlink", ...counts });
   }
 
-  // Pi extension
+  // Pi extension — same slice rule.
   const piDir = PI_EXT_DIR();
   const piFile = PI_EXT_FILE();
   let pi = { id: "pi", dir: piDir, kind: "extension" };
+  const piRows = rows.filter((r) => isSkillEnabled("pi", r.id));
   try {
     if (!dryRun) {
       mkdirSync(piDir, { recursive: true });
-      writeFileSync(piFile, renderPiExtension(rows), "utf8");
+      writeFileSync(piFile, renderPiExtension(piRows), "utf8");
     }
-    pi = { ...pi, file: piFile, entries: rows.length, status: "written" };
+    pi = { ...pi, file: piFile, entries: piRows.length, status: "written" };
   } catch (e) {
     errors.push(`pi: ${e.message}`);
     pi = { ...pi, status: "error", error: e.message };
@@ -120,9 +126,10 @@ export function syncSkills({ dryRun = false } = {}) {
   targets.push(pi);
 
   const created = targets.reduce((n, t) => n + (t.created || 0), 0);
+  const skipped = targets.reduce((n, t) => n + (t.disabled || 0), 0);
   const summary = dryRun
-    ? `Dry run: ${rows.length} skills, ${targets.length} targets.`
-    : `Synced ${rows.length} skills → ${targets.length} targets (${created} new links).`;
+    ? `Dry run: ${rows.length} skills, ${skipped} disabled, ${targets.length} targets.`
+    : `Synced ${rows.length - skipped} of ${rows.length} skills → ${targets.length} targets (${created} new links, ${skipped} disabled).`;
 
   return { ok: errors.length === 0, summary, rows: rows.length, targets, errors };
 }

@@ -39,6 +39,62 @@ function resolveThisDir() {
 const THIS_DIR = resolveThisDir();
 const REPO_ROOT = join(THIS_DIR, "..", "..");
 
+// The five upstream skill repos the router treats as "featured": each becomes a card
+// linking to its official source, and every skill that came from one is flagged so the
+// UI can group them. Matching is by path segment, never an absolute path — that is what
+// keeps a fresh checkout working on Windows, macOS and Linux alike.
+export const FEATURED_REPOS = [
+  {
+    id: "impeccable",
+    name: "Impeccable",
+    repo: "pbakaus/impeccable",
+    url: "https://github.com/pbakaus/impeccable",
+    match: ["impeccable"],
+    blurb: "Frontend design skill by Paul Bakaus — tidy interfaces, no generic AI-slop patterns.",
+  },
+  {
+    id: "hallmark",
+    name: "Hallmark",
+    repo: "Nutlope/hallmark",
+    url: "https://github.com/Nutlope/hallmark",
+    match: ["hallmark"],
+    blurb: "Design skill by Hassan El Mghari (Nutlope) — material themes, browser linting, visual checks.",
+  },
+  {
+    id: "modern-web-guidance",
+    name: "Modern Web Guidance",
+    repo: "GoogleChrome/modern-web-guidance",
+    url: "https://github.com/GoogleChrome/modern-web-guidance",
+    match: ["modern-web-guidance"],
+    blurb: "Google Chrome team — modern browser APIs, accessibility standards, current web perf practice.",
+  },
+  {
+    id: "superpowers",
+    name: "Superpowers",
+    repo: "obra/superpowers",
+    url: "https://github.com/obra/superpowers",
+    match: ["superpowers"],
+    blurb: "Core software-development skills — brainstorming, planning, TDD, debugging.",
+  },
+  {
+    id: "egm",
+    name: "EGM (Elephant-Goldfish)",
+    repo: "google/elephant-goldfish-model",
+    url: "https://github.com/google/elephant-goldfish-model",
+    match: ["elephant-goldfish-model", "marketplaces/egm", "/egm/"],
+    blurb: "Google plugin — the elephant drafts the design spec, the goldfish reviews it with fresh eyes.",
+  },
+];
+
+// Which featured repo (if any) a skill path belongs to.
+function featuredFor(file) {
+  const normalized = String(file || "").replace(/\\/g, "/").toLowerCase();
+  for (const repo of FEATURED_REPOS) {
+    if (repo.match.some((m) => normalized.includes(m.toLowerCase()))) return repo.id;
+  }
+  return null;
+}
+
 function skillRoots() {
   if (process.env["9ROUTER_SKILL_DISABLE"] === "1") return [];
   const roots = [];
@@ -109,6 +165,7 @@ function walkSkills(dir, acc, cat, depth = 0) {
           estTokens: Math.round(raw.length / 4),
           path: full,
           text: raw,
+          featured: featuredFor(full),
         });
       } catch {
         // unreadable skill — skip, fail-open

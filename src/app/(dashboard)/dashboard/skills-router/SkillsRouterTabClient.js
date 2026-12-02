@@ -48,6 +48,180 @@ const AGENT_STATUS_LABEL = {
   guide: "Guide",
 };
 
+// The five upstream repos, as cards that link straight to the official source. Nothing
+// here is fetched or cloned by the dashboard — the link is the whole feature, so a user
+// on any OS reads the real README before installing anything.
+function FeaturedRepos({ repos }) {
+  if (!repos || repos.length === 0) return null;
+  return (
+    <Card
+      title={translate("Pre-installed skill repos")}
+      subtitle={translate("Five upstream sources — each card links to the official repository")}
+      icon="rocket_launch"
+      elev
+    >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {repos.map((repo) => (
+          <a
+            key={repo.id}
+            href={repo.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface-2/30 p-3 transition-colors hover:border-primary/50 hover:bg-surface-2/60"
+          >
+            <span className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-text-main">{repo.name}</span>
+              <span className="material-symbols-outlined text-[16px] text-primary">open_in_new</span>
+            </span>
+            <span className="font-mono text-[10px] text-text-muted">{repo.repo}</span>
+            <span className="text-[11px] text-text-muted">{repo.blurb}</span>
+          </a>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+// Per-agent skill switches. The list is the live registry filtered by ?agent=<id>, so a
+// skill switched off here disappears from that agent's index and is skipped by the sync —
+// which is how an agent ends up with a handful of skills instead of all 358.
+function AgentSkillToggles({ agentId, agentLabel }) {
+  const [rows, setRows] = useState([]);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/developer/skill-router?format=json&agent=${encodeURIComponent(agentId)}`)
+      .then((res) => (res.ok ? res.json() : { rows: [] }))
+      .then((d) => {
+        if (cancelled) return;
+        setRows(Array.isArray(d.rows) ? d.rows : []);
+        setMsg("");
+      })
+      .catch(() => {
+        /* fail-open */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentId]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q ? rows.filter((r) => `${r.id} ${r.name} ${r.description || ""}`.toLowerCase().includes(q)) : rows;
+    return list;
+  }, [rows, query]);
+
+  const enabledCount = rows.filter((r) => r.enabled !== false).length;
+
+  const toggle = async (skillId, next) => {
+    setBusy(true);
+    setMsg("");
+    // optimistic
+    setRows((prev) => prev.map((r) => (r.id === skillId ? { ...r, enabled: next } : r)));
+    try {
+      const res = await fetch("/api/cli-tools/skill-toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentId, skillId, enabled: next }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (e) {
+      setRows((prev) => prev.map((r) => (r.id === skillId ? { ...r, enabled: !next } : r)));
+      setMsg(`Failed: ${e.message || e}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setAll = async (enabled) => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await fetch("/api/cli-tools/skill-toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentId, skillIds: rows.map((r) => r.id), enabled }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setRows((prev) => prev.map((r) => ({ ...r, enabled })));
+    } catch (e) {
+      setMsg(`Failed: ${e.message || e}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-surface p-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted/70">
+          {translate("Skills for")} {agentLabel} · {enabledCount}/{rows.length} {translate("on")}
+        </span>
+        <span className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setAll(true)}
+            className="rounded border border-border-subtle px-2 py-0.5 text-[10px] text-text-main hover:bg-surface-2 disabled:opacity-50"
+          >
+            {translate("All on")}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setAll(false)}
+            className="rounded border border-border-subtle px-2 py-0.5 text-[10px] text-text-main hover:bg-surface-2 disabled:opacity-50"
+          >
+            {translate("All off")}
+          </button>
+        </span>
+      </div>
+
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={translate("Filter skills…")}
+        className="w-full rounded border border-border-subtle bg-surface-2 px-2 py-1 text-[11px] text-text-main placeholder:text-text-muted/60 focus:border-primary focus:outline-none"
+      />
+
+      <div className="max-h-56 overflow-auto">
+        {filtered.length === 0 ? (
+          <p className="px-1 py-2 text-[11px] text-text-muted">{translate("No skills match.")}</p>
+        ) : (
+          filtered.map((r) => (
+            <label
+              key={r.id}
+              className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-surface-2/50"
+            >
+              <input
+                type="checkbox"
+                checked={r.enabled !== false}
+                disabled={busy}
+                onChange={(e) => toggle(r.id, e.target.checked)}
+                className="h-3 w-3 accent-[color:var(--color-primary)]"
+              />
+              <span className="min-w-0 flex-1 truncate text-[11px] text-text-main">{r.id}</span>
+              {r.featured && (
+                <span className="shrink-0 rounded bg-primary/15 px-1 text-[9px] font-semibold text-primary">
+                  ★
+                </span>
+              )}
+              <span className="shrink-0 text-[10px] text-text-muted">
+                {(r.sizeChars / 1024).toFixed(1)}k
+              </span>
+            </label>
+          ))
+        )}
+      </div>
+
+      {msg && <p className="text-[10px] text-red-400">{msg}</p>}
+    </div>
+  );
+}
+
 function AgentSyncCard({ agents, agentState, openAgent, setOpenAgent }) {
   const { copied, copy } = useCopyToClipboard(2000);
   const [origin, setOrigin] = useState("");
@@ -191,11 +365,7 @@ function AgentSyncCard({ agents, agentState, openAgent, setOpenAgent }) {
                       )}
                     </div>
 
-                    {roles.length === 0 ? (
-                      <p className="text-[11px] text-text-muted">
-                        {translate("No profiles or modes detected — this agent takes the whole skill set.")}
-                      </p>
-                    ) : (
+                    {roles.length > 0 && (
                       <>
                         <div className="text-[10px] font-semibold uppercase tracking-wider text-text-muted/70">
                           {translate("Roles")}
@@ -223,6 +393,8 @@ function AgentSyncCard({ agents, agentState, openAgent, setOpenAgent }) {
                         </div>
                       </>
                     )}
+
+                    <AgentSkillToggles agentId={a.id} agentLabel={a.name} />
                   </div>
                 )}
               </div>
@@ -237,6 +409,7 @@ function AgentSyncCard({ agents, agentState, openAgent, setOpenAgent }) {
 export default function SkillsRouterTabClient() {
   const [selected, setSelected] = useState("");
   const [catalog, setCatalog] = useState([]);
+  const [featuredRepos, setFeaturedRepos] = useState([]);
   const [agentState, setAgentState] = useState({});
   const [openAgent, setOpenAgent] = useState(null);
   const [, setLocaleTick] = useState(0);
@@ -246,7 +419,9 @@ export default function SkillsRouterTabClient() {
     fetch("/api/developer/skill-router?format=json")
       .then((res) => (res.ok ? res.json() : { rows: [] }))
       .then((d) => {
-        if (!cancelled) setCatalog(Array.isArray(d.rows) ? d.rows : []);
+        if (cancelled) return;
+        setCatalog(Array.isArray(d.rows) ? d.rows : []);
+        setFeaturedRepos(Array.isArray(d.featured) ? d.featured : []);
       })
       .catch(() => {
         /* fail-open */
@@ -349,6 +524,12 @@ export default function SkillsRouterTabClient() {
         <h1 className="text-xl font-bold text-text-main">Skill Router</h1>
         <Badge variant="info" dot>{translate("Multi-agent skill routing")}</Badge>
       </div>
+
+      <p className="-mt-2 text-sm text-text-muted">
+        {translate("Bring your own entire skill to another agent — one index, per-agent switches, zero manual symlinks.")}
+      </p>
+
+      <FeaturedRepos repos={featuredRepos} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
