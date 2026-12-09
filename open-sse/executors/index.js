@@ -14,6 +14,7 @@ import { DefaultExecutor } from "./default.js";
 const LOADERS = {
   antigravity: async () => new (await import("./antigravity.js")).AntigravityExecutor(),
   azure: async () => new (await import("./azure.js")).AzureExecutor(),
+  claude: async () => new (await import("./claude.js")).ClaudeExecutor(),
   "gemini-cli": async () => new (await import("./gemini-cli.js")).GeminiCLIExecutor(),
   github: async () => new (await import("./github.js")).GithubExecutor(),
   iflow: async () => new (await import("./iflow.js")).IFlowExecutor(),
