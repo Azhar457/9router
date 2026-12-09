@@ -73,7 +73,7 @@
     "stylelint": "17.15.0",
     "stylelint-config-standard": "^40.0.0",
     "tailwindcss": "^4",
-    "wreq-js": "^3.2.0"
+    "wreq-js": "^3.3.0"
   },
   "overrides": {
     "dompurify": "^3.4.17",
