@@ -16,6 +16,7 @@ const LOADERS = {
   azure: async () => new (await import("./azure.js")).AzureExecutor(),
   claude: async () => new (await import("./claude.js")).ClaudeExecutor(),
   "gemini-cli": async () => new (await import("./gemini-cli.js")).GeminiCLIExecutor(),
+  "google-ai-plan": async () => new (await import("./google-ai-plan.js")).GoogleAiPlanExecutor(),
   github: async () => new (await import("./github.js")).GithubExecutor(),
   iflow: async () => new (await import("./iflow.js")).IFlowExecutor(),
   qoder: async () => new (await import("./qoder.js")).QoderExecutor(),
