@@ -45,6 +45,15 @@ afterAll(() => {
 });
 
 describe("model catalog", () => {
+  it("uses only MiniMax's limits for dynamic MiniMax IDs", () => {
+    const { providers } = build({
+      minimax: { models: { "MiniMax-New": { limit: { context: 1000000, output: 524288 } } } },
+      other: { models: { "MiniMax-New": { limit: { context: 200000, output: 32000 } } } },
+    }, []);
+    expect(providers.minimax["minimax-new"]).toEqual({ contextWindow: 1000000, maxOutput: 524288 });
+    expect(JSON.stringify(providers.minimax)).not.toContain("200000");
+  });
+
   it("keys modalities by gateway and writes no model-only key", () => {
     const { models } = build(upstream, entries);
     // upstream "zai" is filed under the local id requests arrive with...
