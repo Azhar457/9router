@@ -9,6 +9,7 @@ import HeaderMenu from "@/shared/components/HeaderMenu";
 import HeaderLanguage from "@/shared/components/HeaderLanguage";
 import ThemeToggle, { PaletteToggle } from "@/shared/components/ThemeToggle";
 import { useHeaderSearchStore } from "@/store/headerSearchStore";
+import { useHeaderFilterStore } from "@/store/headerFilterStore";
 import { OAUTH_PROVIDERS, APIKEY_PROVIDERS } from "@/shared/constants/config";
 import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS } from "@/shared/constants/providers";
 import { getProviderIconSrc } from "@/shared/utils/providerIcon";
@@ -358,6 +359,7 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
             </span>
           </div>
         )}
+        <HeaderFilter />
         <HeaderSearch />
         <PaletteToggle />
         <button
@@ -373,6 +375,32 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
         <HeaderMenu onLogout={handleLogout} />
       </div>
     </header>
+  );
+}
+
+function HeaderFilter() {
+  const visible = useHeaderFilterStore((s) => s.visible);
+  const options = useHeaderFilterStore((s) => s.options);
+  const value = useHeaderFilterStore((s) => s.value);
+  const setValue = useHeaderFilterStore((s) => s.setValue);
+
+  if (!visible) return null;
+
+  return (
+    <div className="relative w-[120px] sm:w-[140px]">
+      <select
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        aria-label="Filter"
+        className="w-full h-9 pl-3 rounded-full lg-inset appearance-none text-sm text-text-main cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500/25 focus:border-brand-500/40 transition-all"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }
 
