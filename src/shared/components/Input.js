@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { cn } from "@/shared/utils/cn";
 
 export default function Input({
@@ -17,6 +18,15 @@ export default function Input({
   inputClassName,
   ...props
 }) {
+  const inputRef = useRef(null);
+  const canClear =
+    !disabled &&
+    !props.readOnly &&
+    typeof onChange === "function" &&
+    value !== undefined &&
+    value !== null &&
+    String(value).length > 0;
+
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       {label && (
@@ -32,6 +42,8 @@ export default function Input({
           </div>
         )}
         <input
+          {...props}
+          ref={inputRef}
           type={type}
           placeholder={placeholder}
           value={value}
@@ -45,11 +57,25 @@ export default function Input({
             // iOS zoom fix
             "text-[16px] sm:text-sm",
             icon && "pl-10",
+            canClear && "pr-10",
             error && "ring-1 ring-red-500 focus:ring-2 focus:ring-red-500/40 border-red-500/40",
             inputClassName
           )}
-          {...props}
         />
+        {canClear && (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Clear"
+            onClick={() => {
+              onChange({ target: { value: "" } });
+              inputRef.current?.focus();
+            }}
+            className="absolute inset-y-0 right-0 flex items-center pr-3 text-text-muted transition-colors hover:text-text-main"
+          >
+            <span aria-hidden="true" className="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        )}
       </div>
       {error && (
         <p className="text-xs text-red-500 flex items-center gap-1">
