@@ -40,8 +40,10 @@ import {
   QUOTA_SORT_OPTIONS,
 } from "./utils";
 import Card from "@/shared/components/Card";
+import Button from "@/shared/components/Button";
 import { ConfirmModal, EditConnectionModal } from "@/shared/components";
 import AutoPingScheduleModal from "@/app/(dashboard)/dashboard/providers/[id]/AutoPingScheduleModal";
+import UsageCredentialModal from "./UsageCredentialModal";
 import { getScheduleSlotLabels } from "@/shared/services/quotaPingSchedule";
 import { USAGE_SUPPORTED_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
@@ -177,6 +179,7 @@ export default function ProviderLimits() {
   const [resetCreditsState, setResetCreditsState] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedConnection, setSelectedConnection] = useState(null);
+  const [usageCredentialConnection, setUsageCredentialConnection] = useState(null);
   const [proxyPools, setProxyPools] = useState([]);
   // Initialize providerFilter from URL ?provider= param so the page
   // can be bookmarked / deep-linked to a specific provider (#4217).
@@ -1132,6 +1135,7 @@ export default function ProviderLimits() {
           const rawQuotas = quota?.quotas || [];
           const visibleQuotas = filterQuotasByVisibility(conn.provider, rawQuotas, quotaVisibility);
           const hiddenQuotaRows = getHiddenQuotaRows(conn.provider, rawQuotas, quotaVisibility);
+          const usageCredential = AI_PROVIDERS?.[conn.provider]?.usageCredential;
 
           return (
             <Card
@@ -1383,9 +1387,37 @@ export default function ProviderLimits() {
                     }
                     onHideQuota={(quotaRow) => handleHideQuota(conn.provider, quotaRow)}
                   />
+                ) : !quota?.message || rawQuotas.length > 0 ? (
+                  <QuotaTable
+                    quotas={visibleQuotas}
+                    compact
+                    sortMode="default"
+                    showSortLabel={
+                      conn.provider === "codex" && quotaSortMode !== "default"
+                    }
+                    onHideQuota={(quotaRow) => handleHideQuota(conn.provider, quotaRow)}
+                  />
+                ) : null}
+                {usageCredential && !isLoading && rawQuotas.length === 0 && (
+                  <div className="flex flex-col items-center justify-center gap-2 py-5 text-center">
+                    <span className="material-symbols-outlined text-[26px] text-text-muted">
+                      key
+                    </span>
+                    <p className="max-w-[280px] text-xs leading-relaxed text-text-muted">
+                      {usageCredential.prompt}
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon="add"
+                      onClick={() => setUsageCredentialConnection(conn)}
+                    >
+                      Add {usageCredential.title}
+                    </Button>
+                  </div>
                 )}
                 {quota?.message && !error && !isLoading && (
-                  <p className="mt-2 px-1 text-[10px] leading-relaxed text-text-muted">
+                  <p className={rawQuotas.length > 0 ? "mt-2 px-1 text-[10px] leading-relaxed text-text-muted" : usageCredential ? "px-2 pb-4 text-center text-[10px] leading-relaxed text-text-muted" : "py-5 text-center text-xs text-text-muted"}>
                     {quota.message}
                   </p>
                 )}
@@ -1416,6 +1448,7 @@ export default function ProviderLimits() {
         })}
       </div>
 
+      {pagination.totalPages > 1 && (
       <div className="rounded-xl border border-black/10 bg-black/[0.02] px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-text-muted">{connectionsPageSummary}</span>
@@ -1538,6 +1571,7 @@ export default function ProviderLimits() {
             </div>
           </div>
         </div>
+      )}
 
       <ConfirmModal
         isOpen={Boolean(resetConfirmState)}
@@ -1669,6 +1703,22 @@ export default function ProviderLimits() {
             </div>
           </div>
         </div>
+      )}
+
+      {usageCredentialConnection && (
+        <UsageCredentialModal
+          isOpen
+          connection={usageCredentialConnection}
+          credential={
+            AI_PROVIDERS?.[usageCredentialConnection.provider]?.usageCredential
+          }
+          onClose={() => setUsageCredentialConnection(null)}
+          onSaved={() => {
+            fetchQuota(usageCredentialConnection.id, usageCredentialConnection.provider, {
+              force: true,
+            });
+          }}
+        />
       )}
 
       <EditConnectionModal
