@@ -109,12 +109,14 @@ export default function MessageBubble({ msg, modelName, onAction }) {
         ) : msg.error ? (
           <span className="text-red-400">{msg.text || msg.error}</span>
         ) : msg.results ? (
-          <ActionResults msg={msg} onAction={onAction} />
+          <>
+            {msg.text && !/^\s*[[{]/.test(msg.text) && <Markdown text={msg.text} />}
+            <ActionResults msg={msg} onAction={onAction} />
+          </>
         ) : msg.raw ? (
           /^\s*[[{]/.test(msg.text) ? (
             <span className="text-text-muted">
-              Jawaban AI terpotong atau bukan JSON valid — lihat Raw response, atau kirim
-              ulang.
+              Jawaban AI tidak lengkap/valid — coba kirim ulang. (Detail ada di bagian bawah.)
             </span>
           ) : (
             <Markdown text={msg.text} />
@@ -124,8 +126,8 @@ export default function MessageBubble({ msg, modelName, onAction }) {
         )}
 
         {!isUser && msg.raw && (
-          <details className="mt-2 text-[10px] text-text-muted">
-            <summary className="cursor-pointer">Raw response</summary>
+          <details className="mt-1 text-[10px] text-text-muted">
+            <summary className="cursor-pointer">Detail</summary>
             <pre className="mt-1 max-h-40 overflow-auto rounded bg-surface-2 px-2 py-1 font-mono text-[10px] text-text-main">
               {msg.raw}
             </pre>
@@ -238,6 +240,13 @@ function ActionRow({ r, onAction }) {
             Save combo
           </button>
         )}
+        {!finished && !running && r.type === "toggle" && (
+          <ConfirmButton
+            onConfirm={() => onAction("toggle", r)}
+            label={r.enabled ? "Confirm enable" : "Confirm disable"}
+            tone={r.enabled ? "ok" : "default"}
+          />
+        )}
       </div>
     </div>
   );
@@ -272,6 +281,17 @@ function ActionText({ r }) {
       <span className="text-[12px] text-text-main">
         <b>{r.id}</b>
         {r.reason && <span className="text-text-muted"> — {r.reason}</span>}
+      </span>
+    );
+  }
+  if (r.type === "toggle") {
+    return (
+      <span className="text-[12px] text-text-main">
+        <b>{r.id}</b> → <span className={r.enabled ? "text-emerald-400" : "text-amber-400"}>{r.enabled ? "enable" : "disable"}</span>
+        <span className="text-text-muted">
+          {" "}
+          ({r.scope || "current"}){r.reason ? ` — ${r.reason}` : ""}
+        </span>
       </span>
     );
   }

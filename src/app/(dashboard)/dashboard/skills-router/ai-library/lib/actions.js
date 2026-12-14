@@ -30,6 +30,25 @@ export async function runSkillAction({ kind, scope = "all", ids = [], repo } = {
     return { note: "Deleted", data: d };
   }
 
+  if (kind === "toggle") {
+    const url =
+      scope === "global" ? "/api/cli-tools/skill-toggle-global" : "/api/cli-tools/skill-toggle";
+    const body =
+      scope === "global"
+        ? { skillIds: unique, enabled: !!enabled }
+        : { agentId: scope, skillIds: unique, enabled: !!enabled };
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const d = await readJson(res);
+    if (!res.ok || d.skipped?.length) {
+      throw new Error(d.skipped?.[0]?.reason || d.error || `HTTP ${res.status}`);
+    }
+    return { note: enabled ? "Enabled" : "Disabled", data: d };
+  }
+
   if (kind !== "toggle") throw new Error(`Unknown action "${kind}".`);
 
   const url = scope === "global" ? "/api/cli-tools/skill-toggle-global" : "/api/cli-tools/skill-toggle";

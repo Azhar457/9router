@@ -15,10 +15,13 @@ const SYSTEM =
   "return STRICT JSON, no prose, no markdown fences, no comments. " +
   "To talk normally, return {\"type\":\"message\",\"text\":\"<reply>\"}. " +
   "To propose actions, return an array whose objects have \"type\" " +
-  '(one of: dedupe|category|combo|prune|install) and fields for that type. ' +
+  '(one of: dedupe|category|combo|prune|install|toggle) and fields for that type. ' +
   "You never execute anything: the dashboard shows your proposal and the user confirms it. " +
   "When the user asks to install a skill from GitHub, use an install entry with the " +
-  "owner/name repo taken from the web context (never invent one).";
+  "owner/name repo taken from the web context (never invent one). " +
+  "When the user asks to enable/disable a skill, use a toggle entry " +
+  '{"type":"toggle","id":"<id>","enabled":true|false,"scope":"<agentId|global>"} — ' +
+  'scope "global" for the root toggle, or an agent id for that agent.';
 
 const BY_TASK = {
   dedupe:
@@ -32,6 +35,8 @@ const BY_TASK = {
   auto:
     'Follow the user instruction. If they ask to delete/remove skills, return one prune entry per skill to remove (id must exist in the catalog, max 60): [{"type":"prune","id":"<id>","reason":"short reason"}]. ' +
     'If they ask to install/add a skill from GitHub, return [{"type":"install","repo":"<owner/name>","reason":"short reason"}]. ' +
+    'If they ask to enable/disable (turn on/off) a skill, return one toggle entry per skill: [{"type":"toggle","id":"<id>","enabled":true|false,"scope":"<agentId|global>","reason":"short reason"}]. ' +
+    "scope must be \"global\" to change the root toggle, or an agent id from the catalog to change that agent's toggle. " +
     "If they ask for duplicates, return dedupe entries. If they ask for combos, return combo entries. " +
     'If they only ask a question, return {"type":"message","text":"<answer>"}.',
 };
@@ -48,6 +53,7 @@ export function useChatStream({ catalog, model, addStep, patchStep, patchMessage
     name: r.name,
     desc: (r.description || "").slice(0, 160),
     kb: Math.round((r.sizeChars || 0) / 1024),
+    enabled: r.enabled,
   }));
 
   const run = useCallback(
@@ -198,6 +204,7 @@ export function useChatStream({ catalog, model, addStep, patchStep, patchMessage
         }
         // Parse JSON out of the response (it may have fences despite instructions).
         const parsed = parseReply(finalText);
+        const results = parsed.results && parsed.results.length ? parsed.results : null;
         patchStep({ kind: "thinking", status: "done" });
         patchStep({ kind: "call", status: "done" });
         patchStep({ kind: "answer", status: "done" });
@@ -206,23 +213,24 @@ export function useChatStream({ catalog, model, addStep, patchStep, patchMessage
           label: parsed.results ? `Parsed ${parsed.results.length} action(s)` : "Reply ready",
           detail: `${((Date.now() - startedAt) / 1000).toFixed(1)}s · ${finalText.length} chars`,
         });
-        patchMessage({
+        patchMessage(target, {
           pending: false,
           phase: undefined,
           live: "",
           raw: finalText,
-          results: parsed.results || null,
-          text: parsed.results ? "" : parsed.message || finalText,
+          results,
+          text: parsed.message || (results ? "" : finalText),
         });
+        return { raw: finalText, results, message: parsed.message || null };
       } catch (e) {
         if (controller.signal.aborted) {
           addStep({ kind: "error", label: "Stopped", detail: "stopped by user" });
-          patchMessage({ pending: false, phase: undefined, error: "Stopped by user." });
+          patchMessage(target, { pending: false, phase: undefined, error: "Stopped by user." });
           return;
         }
         const msg = cap(e.message || String(e));
         addStep({ kind: "error", label: "Failed", detail: msg });
-        patchMessage({ pending: false, phase: undefined, error: msg });
+        patchMessage(target, { pending: false, phase: undefined, error: msg });
       } finally {
         abortRef.current = null;
         setBusy(false);

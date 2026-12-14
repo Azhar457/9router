@@ -220,7 +220,18 @@ export default function SkillLibraryTidy({ catalog, onRefresh }) {
         ...(goal ? [{ id: userId, role: "user", text: goal }] : []),
         { id: botId, role: "assistant", taskId: taskId || task, pending: true, startedAt: Date.now() },
       ]);
-      await run({ taskId: taskId || task, goal, comboSkills: [], messageId: botId });
+      const res = await run({ taskId: taskId || task, goal, comboSkills: [], messageId: botId });
+      // Ensure the final transcript (raw/results) is on the message even if a
+      // stale closure skipped the hook's own patch; idempotent.
+      if (res) {
+        patchMessage(botId, {
+          pending: false,
+          phase: undefined,
+          raw: res.raw,
+          results: res.results?.length ? res.results : null,
+          text: res.message || (res.results?.length ? "" : res.raw),
+        });
+      }
       // Stream done; the assistant message keeps its id for its results/steps.
       activeMsgIdRef.current = "";
       setActiveMsgId("");
@@ -354,13 +365,59 @@ export default function SkillLibraryTidy({ catalog, onRefresh }) {
     []
   );
 
+  const applyToggle = useCallback(
+    async (msgId, v) => {
+      if (!v || !v.id) return;
+      patchItem(msgId, (r) => r.id === v.id, { status: "running" });
+      addStepTo(msgId, {
+        kind: "call",
+        label: v.enabled ? "skill-toggle (enable)" : "skill-toggle (disable)",
+        detail: `${v.id} · scope=${v.scope || scope}`,
+        status: "running",
+      });
+      try {
+        const res = await fetch(
+          v.scope === "global" ? "/api/cli-tools/skill-toggle-global" : "/api/cli-tools/skill-toggle",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(
+              v.scope === "global"
+                ? { skillIds: [v.id], enabled: !!v.enabled }
+                : { agentId: v.scope || scope, skillIds: [v.id], enabled: !!v.enabled }
+            ),
+          }
+        );
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || d.skipped?.length) {
+          throw new Error(d.skipped?.[0]?.reason || d.error || `HTTP ${res.status}`);
+        }
+        patchItem(msgId, (r) => r.id === v.id, {
+          status: "done",
+          note: v.enabled ? "Enabled" : "Disabled",
+        });
+        addStepTo(msgId, {
+          kind: "result",
+          label: v.enabled ? "Enabled" : "Disabled",
+          detail: v.id,
+        });
+        onRefresh?.();
+      } catch (e) {
+        addStepTo(msgId, { kind: "error", label: "Toggle failed", detail: e.message || String(e) });
+        patchItem(msgId, (r) => r.id === v.id, { status: "error", note: e.message || String(e) });
+      }
+    },
+    [onRefresh, scope]
+  );
+
   const onAction = useCallback(
     (action, msgId, value) => {
       if (action === "install") return applyInstall(msgId, value);
       if (action === "combo") return applyCombo(msgId, value);
+      if (action === "toggle") return applyToggle(msgId, value);
       return apply(action, msgId, value);
     },
-    [apply, applyCombo, applyInstall]
+    [apply, applyCombo, applyInstall, applyToggle]
   );
 
   useEffect(() => {
