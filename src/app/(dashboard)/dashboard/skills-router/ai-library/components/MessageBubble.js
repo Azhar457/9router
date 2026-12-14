@@ -114,7 +114,7 @@ export default function MessageBubble({ msg, modelName, onAction }) {
             <ActionResults msg={msg} onAction={onAction} />
           </>
         ) : msg.raw ? (
-          /^\s*[[{]/.test(msg.text) ? (
+          /[[{][\s\S]*["']?:/.test(msg.text) || /^\s*[[{]/.test(msg.text) ? (
             <span className="text-text-muted">
               Jawaban AI tidak lengkap/valid — coba kirim ulang. (Detail ada di bagian bawah.)
             </span>

@@ -46,7 +46,17 @@ export function parseReply(text) {
       if (o?.type === "message" && typeof o.text === "string") return { message: o.text };
     } catch {}
   }
-  return {};
+  // Text wrapped around a JSON array/object (e.g. prose before/after): try the
+  // longest bracketed slice before giving up.
+  const bracketed = text.match(/\[[\s\S]*\]/) || text.match(/\{[\s\S]*\}/);
+  if (bracketed) {
+    try {
+      const v = JSON.parse(bracketed[0]);
+      if (Array.isArray(v) && v.length) return { results: v };
+      if (v?.type === "message" && typeof v.text === "string") return { message: v.text };
+    } catch {}
+  }
+  return { message: text };
 }
 
 export default parseReply;

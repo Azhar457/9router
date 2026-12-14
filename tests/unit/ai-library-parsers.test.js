@@ -22,8 +22,8 @@ describe("parseReply", () => {
     expect(r.message).toBe("fenced");
   });
 
-  it("returns {} for non-JSON prose", () => {
-    expect(parseReply("just some prose")).toEqual({});
+  it("returns prose as a message for non-JSON text", () => {
+    expect(parseReply("just some prose")).toEqual({ message: "just some prose" });
   });
 
   it("salvages complete objects from a truncated array", () => {
