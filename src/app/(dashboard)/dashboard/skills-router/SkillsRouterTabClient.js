@@ -16,7 +16,6 @@ import {
 } from "@/shared/lib/skillRouterManifest";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { onLocaleChange, translate } from "@/i18n/runtime";
-import SkillLibraryTidy from "./SkillLibraryTidy";
 
 function buildRawUrl(origin, id) {
   if (!origin || !id) return "";
@@ -705,7 +704,19 @@ export default function SkillsRouterTabClient() {
         elev
       >
         <div className="flex flex-col gap-4">
-          <SkillLibraryTidy catalog={catalog} />
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-2/30 px-3 py-2">
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted/70">AI</span>
+              <span className="text-xs text-text-muted">AI Library organises your skills with a provider you choose.</span>
+            </div>
+            <Link
+              href="/dashboard/skills-router/tidy"
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-primary/40 bg-primary/10 px-3 py-1.5 text-[12px] font-semibold text-primary hover:bg-primary/20"
+            >
+              <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
+              Open AI Library
+            </Link>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <input
               value={libQuery}

@@ -78,6 +78,14 @@ export const FEATURED_REPOS = [
     blurb: "Core software-development skills — brainstorming, planning, TDD, debugging.",
   },
   {
+    id: "mattpocock-skills",
+    name: "Matt Pocock Skills",
+    repo: "mattpocock/skills",
+    url: "https://github.com/mattpocock/skills",
+    match: ["/skills/skills/", "mattpocock"],
+    blurb: "Matt Pocock — engineering workflow skills (tdd, triage, to-spec, prototype, research…), writing and productivity.",
+  },
+  {
     id: "egm",
     name: "EGM (Elephant-Goldfish)",
     repo: "google/elephant-goldfish-model",
@@ -319,6 +327,14 @@ function walkSkills(dir, acc, cat, depth = 0) {
 }
 
 let cache = null;
+
+export function invalidateSkillRouterCache() {
+  cache = null;
+}
+
+export function getSkillRoots() {
+  return skillRoots();
+}
 
 // List a directory's entries, tolerating a missing/unreadable dir.
 function safeReaddir(dir) {

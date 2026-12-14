@@ -1,7 +1,9 @@
 // Import a skill repository from its official GitHub source, or from a local folder.
 //
 // Two modes:
-//   ?repo=<id>      → clone one of the five FEATURED_REPOS (git --depth 1, zip fallback)
+//   ?repo=<id|owner/name|github-url> → clone a featured repo, or any public
+//                     GitHub repo by owner/name (slug is strictly validated and
+//                     the clone target stays inside the skills root)
 //   ?source=<path>  → read skills from a local folder (any agent's skill dir, a custom
 //                     location, a USB drive) and link them into the router's root
 //
@@ -9,9 +11,6 @@
 // explicit user-supplied path; on Windows the zip fallback uses Expand-Archive, on
 // POSIX `unzip`, and as a last resort `python3 -m zipfile`. No absolute path is baked
 // in, so a fresh checkout on Windows/macOS/Linux behaves the same.
-//
-// The remote is only ever one of the five validated FEATURED_REPOS — we never fetch an
-// arbitrary URL.
 
 import { NextResponse } from "next/server";
 import { assertPayloadAuth } from "@/lib/auth/payloadAuth";
@@ -19,7 +18,8 @@ import { execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { homedir } from "node:os";
-import { FEATURED_REPOS } from "open-sse/skills/skillRouterRegistry";
+import { FEATURED_REPOS, invalidateSkillRouterCache } from "open-sse/skills/skillRouterRegistry";
+import { parseRepoSlug } from "@/shared/utils/skillRepoSlug";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +52,8 @@ function countSkills(dir, depth = 0) {
   } catch {
     return 0;
   }
-  let n = 0;
+  // The repo root can itself be a skill (SKILL.md at top level).
+  let n = depth === 0 && existsSync(join(dir, "SKILL.md")) ? 1 : 0;
   for (const e of entries) {
     if (!e.isDirectory()) continue;
     if (e.name.startsWith(".") || e.name === "node_modules") continue;
@@ -173,6 +174,7 @@ export async function GET(req) {
     const root = defaultSkillRoot();
     const target = join(root, basename(abs));
     const res = linkSkills(abs, target);
+    invalidateSkillRouterCache();
     return NextResponse.json({
       ok: res.errors.length === 0,
       mode: "source",
@@ -214,29 +216,37 @@ export async function GET(req) {
     });
   }
   const repo = FEATURED_REPOS.find((r) => r.id === repoId);
-  if (!repo) {
+  const custom = repo ? null : parseRepoSlug(repoId);
+  if (!repo && !custom) {
     return NextResponse.json(
-      { error: `Unknown repo "${repoId}". Allowed: ${FEATURED_REPOS.map((r) => r.id).join(", ")}` },
+      {
+        error: `Unknown repo "${repoId}". Use a featured id (${FEATURED_REPOS.map((r) => r.id).join(", ")}) or owner/name.`,
+      },
       { status: 400 }
     );
   }
-  if (!GIT_RE.test(repo.repo)) {
+  const target = repo || {
+    id: custom.repo,
+    repo: custom.repo,
+    url: `https://github.com/${custom.repo}`,
+  };
+  if (!GIT_RE.test(target.repo)) {
     return NextResponse.json({ error: "Repo identifier failed validation." }, { status: 400 });
   }
 
   const root = defaultSkillRoot();
-  const targetDir = join(root, repo.repo.split("/")[1]);
+  const targetDir = join(root, target.repo.split("/")[1]);
   let mode;
   try {
-    mode = await gitImport(repo, targetDir);
+    mode = await gitImport(target, targetDir);
   } catch (e) {
     try {
-      mode = await archiveImport(repo, targetDir);
+      mode = await archiveImport(target, targetDir);
     } catch (archiveErr) {
       return NextResponse.json(
         {
           ok: false,
-          repo: repo.id,
+          repo: target.id,
           error: `git: ${e.message} | archive: ${archiveErr.message}`,
         },
         { status: 502 }
@@ -245,12 +255,13 @@ export async function GET(req) {
   }
 
   const skillsImported = countSkills(targetDir);
+  invalidateSkillRouterCache();
   return NextResponse.json({
     ok: true,
-    repo: repo.id,
+    repo: target.id,
     mode,
     path: targetDir,
-    url: repo.url,
+    url: target.url,
     skillsImported,
     next: `Skills under ${targetDir} will appear in the router on the next index read.`,
   });

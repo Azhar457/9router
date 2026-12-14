@@ -33,6 +33,7 @@ export default function ModelPicker({
   placeholder,
   emptyLabel,
   maxVisible = 240,
+  single = false,
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -47,6 +48,14 @@ export default function ModelPicker({
     for (const g of groups) for (const m of g.models) if (!map.has(m.id)) map.set(m.id, m);
     return map;
   }, [groups]);
+  const singleName = single ? modelById.get(selected[0])?.name || selected[0] || "" : "";
+  const pick = (id) => {
+    onToggle?.(id);
+    if (single) {
+      setOpen(false);
+      setQuery("");
+    }
+  };
 
   // Flattened, filtered, and scored. Providers with zero matches drop out
   // entirely so the list never shows an empty heading.
@@ -107,7 +116,7 @@ export default function ModelPicker({
     } else if (e.key === "Enter") {
       e.preventDefault();
       const id = flat[highlight];
-      if (id) onToggle(id);
+      if (id) pick(id);
     } else if (e.key === "Escape") {
       setOpen(false);
     } else if (e.key === "Backspace" && !query && selected.length) {
@@ -119,8 +128,8 @@ export default function ModelPicker({
 
   return (
     <div className="flex flex-col gap-2" ref={rootRef}>
-      {/* Selected chips */}
-      {selected.length > 0 && (
+      {/* Selected chips (multi-select only; single mode shows the name in the input) */}
+      {!single && selected.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           {selected.map((id) => (
             <span
@@ -148,37 +157,78 @@ export default function ModelPicker({
         </div>
       )}
 
-      {/* Combobox */}
+      {/* Trigger: single = dropdown button, multi = searchable combobox input */}
       <div className="relative">
-        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted">
-          <span className="material-symbols-outlined text-[18px]">search</span>
-        </span>
-        <input
-          ref={inputRef}
-          type="text"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setHighlight(0);
-            setOpen(true);
-          }}
-          onFocus={() => setOpen(true)}
-          onKeyDown={onKeyDown}
-          placeholder={placeholder || translate("Search models…")}
-          role="combobox"
-          aria-expanded={open}
-          aria-controls="model-picker-list"
-          className="h-9 w-full rounded-lg border border-border bg-surface pl-9 pr-3 text-sm text-text-main outline-none focus:border-primary/50"
-        />
-      </div>
+        {single ? (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              setOpen((v) => !v);
+            }}
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            aria-controls="model-picker-list"
+            className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-text-main outline-none focus:border-primary/50"
+          >
+            <span className={`truncate ${singleName ? "" : "text-text-muted"}`}>
+              {singleName || placeholder || translate("Pick a model…")}
+            </span>
+            <span className="material-symbols-outlined shrink-0 text-[18px] text-text-muted">
+              {open ? "expand_less" : "expand_more"}
+            </span>
+          </button>
+        ) : (
+          <>
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted">
+              <span className="material-symbols-outlined text-[18px]">search</span>
+            </span>
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setHighlight(0);
+                setOpen(true);
+              }}
+              onFocus={() => setOpen(true)}
+              onKeyDown={onKeyDown}
+              placeholder={placeholder || translate("Search models…")}
+              role="combobox"
+              aria-expanded={open}
+              aria-controls="model-picker-list"
+              className="h-9 w-full rounded-lg border border-border bg-surface pl-9 pr-3 text-sm text-text-main outline-none focus:border-primary/50"
+            />
+          </>
+        )}
 
       {open && (
         <div
           id="model-picker-list"
           ref={listRef}
           role="listbox"
-          className="max-h-[280px] overflow-y-auto rounded-lg border border-border bg-surface shadow-lg"
+          className={`absolute left-0 right-0 z-50 max-h-[280px] overflow-y-auto rounded-lg border border-border bg-surface shadow-lg ${
+            single ? "bottom-full mb-1" : "top-full mt-1"
+          }`}
         >
+          {single && (
+            <div className="sticky top-0 z-20 border-b border-border-subtle bg-surface p-1.5">
+              <input
+                ref={inputRef}
+                autoFocus
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setHighlight(0);
+                }}
+                onKeyDown={onKeyDown}
+                placeholder={translate("Search models…")}
+                className="h-8 w-full rounded border border-border-subtle bg-surface-2 px-2 text-xs text-text-main outline-none placeholder:text-text-muted focus:border-primary/50"
+              />
+            </div>
+          )}
           {results.length === 0 ? (
             <p className="px-3 py-4 text-center text-xs text-text-muted">
               {emptyLabel || translate("No models match.")}
@@ -202,7 +252,7 @@ export default function ModelPicker({
                       role="option"
                       aria-selected={isSel}
                       onMouseEnter={() => setHighlight(idx)}
-                      onClick={() => onToggle(model.id)}
+                      onClick={() => pick(model.id)}
                       className={cn(
                         "flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition-colors",
                         highlight === idx ? "bg-surface-2" : "hover:bg-surface-2/60",
@@ -223,6 +273,7 @@ export default function ModelPicker({
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }
