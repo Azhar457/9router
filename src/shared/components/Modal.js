@@ -14,6 +14,7 @@ export default function Modal({
   size = "md",
   closeOnOverlay = true,
   showTrafficLights = true,
+  inert = false,
   className,
 }) {
   const sizes = {
@@ -53,6 +54,7 @@ export default function Modal({
 
       {/* Modal content */}
       <div
+        inert={inert}
         className={cn(
           "relative w-full bg-surface",
           "border border-border-subtle",
