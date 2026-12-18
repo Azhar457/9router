@@ -111,10 +111,6 @@ export async function handleChat(request, clientRawRequest = null) {
   };
   delete body.__dashboardPayloadOverride;
 
-  // Upstream: when the model string carried an inline [context] marker, derive
-  // the clean "requestedModel" name for credential selection and log display.
-  const requestedModelArg = contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null;
-
   // Enforce API key if enabled in settings
   const settings = await getSettings();
   if (settings.requireApiKey) {
@@ -142,6 +138,10 @@ export async function handleChat(request, clientRawRequest = null) {
   const { model: modelStr, contextMarker } = compactModel
     ? stripModelContextMarker(compactModel)
     : { model: originalModel, contextMarker: originalMarker };
+  // Upstream: when the model string carried an inline [context] marker, derive
+  // the clean "requestedModel" name for credential selection and log display.
+  const requestedModelArg = contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null;
+
   if (modelStr !== originalModel) {
     const compactDenied = await enforceKeyAccess(keyAccess, modelStr);
     if (compactDenied) return compactDenied;
