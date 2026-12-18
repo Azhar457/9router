@@ -32,289 +32,166 @@ function buildIndexPrompt(origin) {
   return `Read this skill index and route the right skill to the right agent: ${origin}/api/developer/skill-router`;
 }
 
-// Live agent state from /api/cli-tools/skill-agent-status. A skill is only useful to
-// the agent that will actually run it, so each row carries the roles (Hermes profiles,
-// OpenCode modes, Claude/OMP subagents) that agent exposes — the router scopes by that.
-const EMPTY_AGENT = { status: "guide", kind: "symlink", path: "", roles: [] };
-
-const roleCount = (roles) => {
-  if (Array.isArray(roles)) return roles.length;
-  if (roles && Array.isArray(roles.roles)) return roles.roles.length;
-  return 0;
-};
-
-const AGENT_STATUS_LABEL = {
-  connected: "Connected",
-  "not-installed": "Not installed",
-  guide: "Guide",
-};
-
-// The five upstream repos, as cards that link straight to the official source, plus
-// an import button (clone / zip-fallback) and a "select folder" input that imports
-// skills from any local agent's skill directory.
+// Skill source catalog: pointer list only — 9router never clones/imports on the
+// user's behalf. Copy a repo URL (or select rows and copy the install prompt) and
+// paste it to your agent; the agent installs from the repo when needed.
 function FeaturedRepos({ repos }) {
-  const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [src, setSrc] = useState("");
+  const [picked, setPicked] = useState(() => new Set());
+  const [copied, setCopied] = useState("");
 
-  const doImport = async (url) => {
-    setBusy(true);
-    setMsg("");
+  const toggle = (id) => setPicked((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+
+  const copy = async (text, key) => {
     try {
-      const res = await fetch(url);
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
-      setMsg(`${d.mode === "source" ? "Imported" : "Cloned"} ${d.skillsImported} skills → ${d.path}`);
-    } catch (e) {
-      setMsg(`Failed: ${e.message || e}`);
-    } finally {
-      setBusy(false);
-    }
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      setTimeout(() => setCopied(""), 1200);
+    } catch {}
   };
 
   if (!repos || repos.length === 0) return null;
+  const selected = repos.filter((r) => picked.has(r.id));
+  const prompt = selected.length
+    ? `Read these skill sources and install the skills you need for this agent:\n${selected.map((r) => `- ${r.name}: ${r.url}`).join("\n")}\n\nUse each repo's SKILL.md / README instructions. Install only what is needed.`
+    : "";
+
   return (
     <Card
-      title={translate("Pre-installed skill repos")}
-      subtitle={translate("Five upstream sources — import the one you need, or link from a local agent's skill dir")}
+      title={translate("Skill sources (pointer catalog)")}
+      subtitle={translate("Pick skills by source URL. 9router indexes pointers; agent installs from the repo when needed.")}
       icon="rocket_launch"
       elev
     >
       <div className="flex flex-col gap-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {repos.map((repo) => (
-            <div key={repo.id} className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface-2/30 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <a
-                  href={repo.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1 text-sm font-semibold text-text-main hover:text-primary"
-                >
-                  {repo.name}
-                  <span className="material-symbols-outlined text-[14px] text-primary">open_in_new</span>
-                </a>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => doImport(`/api/cli-tools/skill-import?repo=${repo.id}`)}
-                  className="rounded border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary/20 disabled:opacity-50"
-                >
-                  {translate("Import")}
-                </button>
-              </div>
-              <span className="font-mono text-[10px] text-text-muted">{repo.repo}</span>
-              <span className="text-[11px] text-text-muted">{repo.blurb}</span>
-            </div>
-          ))}
+        <div className="overflow-x-auto rounded-lg border border-border-subtle">
+          <table className="w-full min-w-[720px] text-left text-[12px]">
+            <thead className="bg-surface-2/60 text-[10px] uppercase tracking-wider text-text-muted/80">
+              <tr>
+                <th className="w-10 px-3 py-2"></th>
+                <th className="px-3 py-2">Skill / Source</th>
+                <th className="px-3 py-2">Repo URL (copy)</th>
+                <th className="w-28 px-3 py-2">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {repos.map((repo) => {
+                const on = picked.has(repo.id);
+                return (
+                  <tr key={repo.id} className={cn("border-t border-border-subtle/70 align-top", on && "bg-primary/5")}>
+                    <td className="px-3 py-2">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() => toggle(repo.id)}
+                        aria-label={`Select ${repo.name}`}
+                        className="mt-1 h-4 w-4 accent-[var(--primary)]"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="font-medium text-text-main">{repo.name}</div>
+                      <div className="font-mono text-[10px] text-text-muted">{repo.repo}</div>
+                      <div className="mt-0.5 text-[11px] text-text-muted">{repo.blurb}</div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <a href={repo.url} target="_blank" rel="noopener noreferrer" className="break-all font-mono text-[11px] text-primary hover:underline">
+                        {repo.url}
+                      </a>
+                    </td>
+                    <td className="px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => copy(repo.url, repo.id)}
+                        className="rounded border border-primary/40 bg-primary/10 px-2 py-1 text-[10px] font-semibold text-primary hover:bg-primary/20"
+                        title="Copy repo URL — paste it to your agent"
+                      >
+                        {copied === repo.id ? translate("Copied") : translate("Copy")}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-border-subtle bg-surface-2/40 px-3 py-2">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted/70">
-            {translate("Import from folder")}
-          </span>
-          <input
-            value={src}
-            onChange={(e) => setSrc(e.target.value)}
-            placeholder={translate("~/.claude/skills, ~/.config/opencode/skills, /path/to/your/skills")}
-            className="min-w-0 flex-1 rounded border border-border-subtle bg-surface px-2 py-1 font-mono text-[11px] text-text-main placeholder:text-text-muted/60 focus:border-primary focus:outline-none"
+        <div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-surface-2/30 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-text-main">
+              {translate("Install prompt")} {selected.length > 0 ? `(${selected.length} selected)` : ""}
+            </span>
+            <button
+              type="button"
+              disabled={!prompt}
+              onClick={() => copy(prompt, "__prompt")}
+              className="rounded border border-border-subtle px-2 py-1 text-[10px] font-medium text-text-main hover:bg-surface-2 disabled:opacity-50"
+            >
+              {copied === "__prompt" ? "Copied" : "Copy prompt"}
+            </button>
+          </div>
+          <textarea
+            readOnly
+            value={prompt || "Select one or more skills to generate an install prompt with URLs."}
+            className="min-h-[96px] w-full rounded border border-border-subtle bg-surface px-2 py-2 font-mono text-[11px] text-text-main"
           />
-          <button
-            type="button"
-            disabled={busy || !src.trim()}
-            onClick={() => doImport(`/api/cli-tools/skill-import?source=${encodeURIComponent(src.trim())}`)}
-            className="rounded border border-border-subtle px-3 py-1 text-[11px] font-medium text-text-main hover:bg-surface-2 disabled:opacity-50"
-          >
-            {translate("Link")}
-          </button>
-          {msg && <span className="text-[11px] text-text-muted">{msg}</span>}
         </div>
+
       </div>
     </Card>
   );
 }
 
-// Per-agent skill switches. The list is the live registry filtered by ?agent=<id>, so a
-// skill switched off here disappears from that agent's index and is skipped by the sync —
-// which is how an agent ends up with a handful of skills instead of all 358.
-function AgentSkillToggles({ agentId, agentLabel }) {
-  const [rows, setRows] = useState([]);
-  const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/developer/skill-router?format=json&agent=${encodeURIComponent(agentId)}`)
-      .then((res) => (res.ok ? res.json() : { rows: [] }))
-      .then((d) => {
-        if (cancelled) return;
-        setRows(Array.isArray(d.rows) ? d.rows : []);
-        setMsg("");
-      })
-      .catch(() => {
-        /* fail-open */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [agentId]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = q ? rows.filter((r) => `${r.id} ${r.name} ${r.description || ""}`.toLowerCase().includes(q)) : rows;
-    return list;
-  }, [rows, query]);
-
-  const enabledCount = rows.filter((r) => r.enabled !== false).length;
-
-  const toggle = async (skillId, next) => {
-    setBusy(true);
-    setMsg("");
-    // optimistic
-    setRows((prev) => prev.map((r) => (r.id === skillId ? { ...r, enabled: next } : r)));
-    try {
-      const res = await fetch("/api/cli-tools/skill-toggle", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agentId, skillId, enabled: next }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    } catch (e) {
-      setRows((prev) => prev.map((r) => (r.id === skillId ? { ...r, enabled: !next } : r)));
-      setMsg(`Failed: ${e.message || e}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const setAll = async (enabled) => {
-    setBusy(true);
-    setMsg("");
-    try {
-      const res = await fetch("/api/cli-tools/skill-toggle", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agentId, skillIds: rows.map((r) => r.id), enabled }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setRows((prev) => prev.map((r) => ({ ...r, enabled })));
-    } catch (e) {
-      setMsg(`Failed: ${e.message || e}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-surface p-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted/70">
-          {translate("Skills for")} {agentLabel} · {enabledCount}/{rows.length} {translate("on")}
-        </span>
-        <span className="flex items-center gap-1">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setAll(true)}
-            className="rounded border border-border-subtle px-2 py-0.5 text-[10px] text-text-main hover:bg-surface-2 disabled:opacity-50"
-          >
-            {translate("All on")}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setAll(false)}
-            className="rounded border border-border-subtle px-2 py-0.5 text-[10px] text-text-main hover:bg-surface-2 disabled:opacity-50"
-          >
-            {translate("All off")}
-          </button>
-        </span>
-      </div>
-
-      <input
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder={translate("Filter skills…")}
-        className="w-full rounded border border-border-subtle bg-surface-2 px-2 py-1 text-[11px] text-text-main placeholder:text-text-muted/60 focus:border-primary focus:outline-none"
-      />
-
-      <div className="max-h-56 overflow-auto">
-        {filtered.length === 0 ? (
-          <p className="px-1 py-2 text-[11px] text-text-muted">{translate("No skills match.")}</p>
-        ) : (
-          filtered.map((r) => (
-            <label
-              key={r.id}
-              className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-surface-2/50"
-            >
-              <input
-                type="checkbox"
-                checked={r.enabled !== false}
-                disabled={busy}
-                onChange={(e) => toggle(r.id, e.target.checked)}
-                className="h-3 w-3 accent-[color:var(--color-primary)]"
-              />
-              <span className="min-w-0 flex-1 truncate text-[11px] text-text-main">{r.id}</span>
-              {r.featured && (
-                <span className="shrink-0 rounded bg-primary/15 px-1 text-[9px] font-semibold text-primary">
-                  ★
-                </span>
-              )}
-              <span className="shrink-0 text-[10px] text-text-muted">
-                {(r.sizeChars / 1024).toFixed(1)}k
-              </span>
-            </label>
-          ))
-        )}
-      </div>
-
-      {msg && <p className="text-[10px] text-red-400">{msg}</p>}
-    </div>
-  );
-}
-
-function AgentSyncCard({ agents, agentState, openAgent, setOpenAgent }) {
+// Your-agent panel — replaces the old multi-agent "Sync to your agents" board.
+// Only the agent actually detected on this machine gets a prompt; agents that are
+// not installed here are not listed at all. Also explains how "installed" is
+// decided (a scanned folder containing SKILL.md) and carries the Strix pointer
+// for bug bounty work (strix-payloads/ → /api/developer/skill-raw, pointer mode).
+function AgentRoutingPanel({ agents, agentState, catalog, roots, strixMeta }) {
   const { copied, copy } = useCopyToClipboard(2000);
   const [origin, setOrigin] = useState("");
-  const [syncing, setSyncing] = useState(false);
-  const [syncMsg, setSyncMsg] = useState("");
 
   useEffect(() => {
     queueMicrotask(() => setOrigin(window.location.origin));
   }, []);
 
+  // skill-agent-status keys Claude Code as "claude"; the manifest calls it "claude-code".
+  const liveFor = (a) => agentState[a.id === "claude-code" ? "claude" : a.id] || null;
+  const primary = agents.find((a) => liveFor(a)?.status === "connected") || agents[0];
+  const primaryLive = primary ? liveFor(primary) : null;
+  const detected = primaryLive?.status === "connected";
   const indexPrompt = buildIndexPrompt(origin);
 
-  const syncAll = useCallback(async () => {
-    setSyncing(true);
-    setSyncMsg("");
-    try {
-      const res = await fetch("/api/cli-tools/skill-sync", { method: "POST" });
-      const d = await res.json().catch(() => ({}));
-      setSyncMsg(
-        res.ok
-          ? d.summary || "All agents synced."
-          : d.error || `Sync failed (HTTP ${res.status})`
-      );
-    } catch (e) {
-      setSyncMsg(`Sync unavailable: ${e.message || e}`);
-    } finally {
-      setSyncing(false);
-    }
-  }, []);
+  const strixWorkflow = strixMeta?.workflow || [];
+  const strixPrompt = origin
+    ? [
+        `Use these Strix security skills for authorized bug-bounty testing. Read the index first: ${origin}/api/developer/skill-raw`,
+        "",
+        "Pull these in order and follow them:",
+        ...strixWorkflow.map((id) => `- ${origin}/api/developer/skill-raw?skill=${encodeURIComponent(id)}`),
+        "",
+        "Then pull the matching vulnerability skill (xss, sql_injection, ssrf, ssti, ...) from the index. Engage only targets in scope; prove each finding with a reproducible PoC and score it (CVSS) before reporting.",
+      ].join("\n")
+    : "";
 
   return (
     <Card
-      title={translate("Sync to your agents")}
-      subtitle={translate("One prompt points at the gateway; one button symlinks skills into every agent")}
-      icon="sync"
+      title={translate("Your agent")}
+      subtitle={translate("One prompt for the agent detected on this machine — plus how skill detection and the Strix bug-bounty pointer work")}
+      icon="smart_toy"
       elev
     >
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
+          <p className="text-xs text-text-muted">
+            {detected
+              ? `${primary.name} ${translate("detected on this machine")} · ${primaryLive.path || primary.dir}`
+              : `${translate("No agent detected on this machine —")} ${primary?.name || translate("your agent")} ${translate("prompt shown as the default.")}`}
+          </p>
           <div className="text-xs text-text-muted">
-            {translate("Paste this into any agent (OpenCode, Claude Code, Oh My Pi, Pi):")}
+            {translate("Paste this into")} {primary?.name || translate("your agent")}:
           </div>
           <div className="rounded bg-surface-2 px-3 py-2 font-mono text-[12px] text-text-main break-all">
             {indexPrompt || "…"}
@@ -329,142 +206,67 @@ function AgentSyncCard({ agents, agentState, openAgent, setOpenAgent }) {
               </span>
               {copied === "__index__" ? translate("Copied!") : translate("Copy index prompt")}
             </button>
-            <button
-              onClick={syncAll}
-              disabled={syncing}
-              className="inline-flex items-center gap-1 rounded-md border border-border-subtle px-3 py-1.5 text-[12px] font-medium text-text-main transition-colors hover:bg-surface-2 disabled:opacity-50"
-            >
-              <span className="material-symbols-outlined text-[14px]">
-                {syncing ? "autorenew" : "link"}
-              </span>
-              {syncing ? translate("Syncing…") : translate("Sync all agents")}
-            </button>
+            <span className="text-[11px] text-text-muted">
+              {translate("Global index via API — your agent decides which skills to pull and use.")}
+            </span>
           </div>
-          {syncMsg && (
-            <p className="text-xs text-text-muted">{syncMsg}</p>
+        </div>
+
+        <div className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface-2/30 p-3">
+          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted/70">
+            {translate("How 9Router knows a skill exists here")}
+          </h4>
+          <ol className="flex list-decimal flex-col gap-1 pl-4 text-[12px] leading-snug text-text-muted">
+            <li>
+              {translate("It scans fixed skill folders on this machine (below) for a folder containing a SKILL.md — the folder name is the skill id. No folder, no skill: it shows as not-installed with its source repo.")}
+            </li>
+            <li>
+              {catalog.length} {translate("skills found right now.")}
+            </li>
+            <li>
+              {translate("The index is global: 9Router lists every skill it found, and your agent itself decides which ones to pull and use — there is no per-agent skill page.")}
+            </li>
+          </ol>
+          {Array.isArray(roots) && roots.length > 0 && (
+            <div className="flex flex-col gap-0.5">
+              {roots.map((r) => (
+                <span key={r} className="truncate font-mono text-[10px] text-text-muted" title={r}>{r}</span>
+              ))}
+            </div>
           )}
         </div>
 
-        <div className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface p-3">
+        <div className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface-2/30 p-3">
           <h4 className="text-[11px] font-semibold uppercase tracking-wider text-text-muted/70">
-            {translate("Connected agents")}
+            {translate("Bug bounty — Strix security skills")}
           </h4>
-          {agents.map((a) => {
-            const live = agentState[a.id] || EMPTY_AGENT;
-            const status = live.status || "guide";
-            const nRoles = roleCount(live.roles);
-            const isOpen = openAgent === a.id;
-            const roles = Array.isArray(live.roles)
-              ? live.roles
-              : Array.isArray(live.roles?.roles)
-                ? live.roles.roles
-                : [];
-            const defaultAgent = live.roles?.defaultAgent || null;
-            const statusStyle =
-              status === "connected"
-                ? "bg-emerald-500/15 text-emerald-400"
-                : status === "not-installed"
-                  ? "bg-amber-500/15 text-amber-400"
-                  : "bg-sky-500/15 text-sky-400";
-            const statusLabel =
-              status === "connected"
-                ? translate("Connected")
-                : status === "not-installed"
-                  ? translate("Not installed")
-                  : translate("Guide");
-
-            return (
-              <div key={a.id} className="rounded-md border border-border-subtle/60 bg-surface-2/20">
-                <button
-                  type="button"
-                  onClick={() => setOpenAgent(isOpen ? null : a.id)}
-                  className="flex w-full items-center gap-2 px-2 py-1.5 text-left"
-                >
-                  <span
-                    className={cn(
-                      "h-2 w-2 shrink-0 rounded-full",
-                      status === "connected" ? "bg-emerald-500" : status === "not-installed" ? "bg-amber-500" : "bg-sky-500"
-                    )}
-                  />
-                  <span className="truncate text-sm text-text-main">{a.name}</span>
-                  <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold", statusStyle)}>
-                    {statusLabel}
-                  </span>
-                  {nRoles > 0 && (
-                    <span className="shrink-0 rounded-full bg-surface px-2 py-0.5 text-[10px] text-text-muted">
-                      {nRoles} {translate("roles")}
-                    </span>
-                  )}
-                  <span className="ml-auto shrink-0 font-mono text-[11px] text-text-muted">{live.path || a.dir}</span>
-                  <span className="material-symbols-outlined shrink-0 text-[16px] text-text-muted">
-                    {isOpen ? "expand_less" : "expand_more"}
-                  </span>
-                </button>
-
-                {isOpen && (
-                  <div className="flex flex-col gap-2 border-t border-border-subtle px-2 py-2">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
-                      <span className="rounded bg-surface px-2 py-0.5">{live.kind || a.kind}</span>
-                      {live.model && (
-                        <span className="rounded bg-surface px-2 py-0.5">
-                          {translate("model")}: <span className="text-text-main">{String(live.model)}</span>
-                        </span>
-                      )}
-                      {defaultAgent && (
-                        <span className="rounded bg-surface px-2 py-0.5">
-                          {translate("default")}: <span className="text-text-main">{defaultAgent}</span>
-                        </span>
-                      )}
-                    </div>
-
-                    {roles.length > 0 && (
-                      <>
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-text-muted/70">
-                          {translate("Roles")}
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          {roles.slice(0, 40).map((role) => {
-                            const rid = typeof role === "string" ? role : role.id;
-                            const rlabel = typeof role === "string" ? role : role.label || role.id;
-                            const rcmd = typeof role === "string" ? null : role.command;
-                            return (
-                              <span
-                                key={rid}
-                                title={rcmd || rlabel}
-                                className="rounded-full bg-surface px-2 py-0.5 text-[10px] text-text-main"
-                              >
-                                {rlabel}
-                              </span>
-                            );
-                          })}
-                          {roles.length > 40 && (
-                            <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] text-text-muted">
-                              +{roles.length - 40}
-                            </span>
-                          )}
-                        </div>
-                      </>
-                    )}
-
-                    <AgentSkillToggles agentId={a.id} agentLabel={a.name} />
-
-                    <Link
-                      href={`/dashboard/skills-router/agents/${a.id}`}
-                      className="inline-flex w-fit items-center gap-1 rounded border border-primary/40 bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20"
-                    >
-                      <span className="material-symbols-outlined text-[14px]">tune</span>
-                      {translate("Manage skills for this agent")}
-                    </Link>
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          <p className="text-[12px] leading-snug text-text-muted">
+            {strixMeta?.total || 26} {translate("curated methodologies ship in")} <span className="font-mono">strix-payloads/</span> {translate("and are served on demand (pointer mode, never inlined). For a bounty: test the web app / API, cover the OWASP Top 10, then prove it (PoC) and score it (CVSS) before reporting.")}{" "}
+            <Link href="/dashboard/strix" className="font-medium text-primary hover:underline">
+              {translate("Browse all Strix skills")}
+            </Link>
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => copy(strixPrompt, "__strix__")}
+              disabled={!strixPrompt}
+              className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-primary/90 disabled:opacity-50"
+            >
+              <span className="material-symbols-outlined text-[14px]">
+                {copied === "__strix__" ? "check" : "content_copy"}
+              </span>
+              {copied === "__strix__" ? translate("Copied!") : translate("Copy bug-bounty prompt")}
+            </button>
+            <span className="text-[11px] text-text-muted">
+              {strixWorkflow.length} {translate("workflow skills in order: test → PoC → CVSS")}
+            </span>
+          </div>
         </div>
       </div>
     </Card>
   );
 }
+
 
 export default function SkillsRouterTabClient() {
   const [selected, setSelected] = useState("");
@@ -472,7 +274,8 @@ export default function SkillsRouterTabClient() {
   const [featuredRepos, setFeaturedRepos] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
   const [agentState, setAgentState] = useState({});
-  const [openAgent, setOpenAgent] = useState(null);
+  const [roots, setRoots] = useState([]);
+  const [strixMeta, setStrixMeta] = useState(null);
   const [, setLocaleTick] = useState(0);
 
   useEffect(() => {
@@ -484,6 +287,8 @@ export default function SkillsRouterTabClient() {
         setCatalog(Array.isArray(d.rows) ? d.rows : []);
         setFeaturedRepos(Array.isArray(d.featured) ? d.featured : []);
         setRecommendations(Array.isArray(d.recommendations) ? d.recommendations : []);
+        setRoots(Array.isArray(d.roots) ? d.roots : []);
+        setStrixMeta(d.strix && typeof d.strix === "object" ? d.strix : null);
       })
       .catch(() => {
         /* fail-open */
@@ -537,7 +342,7 @@ export default function SkillsRouterTabClient() {
       .sort((a, b) => b.rows.length - a.rows.length);
   }, [catalog]);
 
-  // Library search: 1269 rows is too many to scan by eye, so the grid filters by
+  // Library search: filter the grid by
   // name/description and the count badge shows how many are left.
   const [libQuery, setLibQuery] = useState("");
   const libRows = useMemo(() => {
@@ -584,7 +389,10 @@ export default function SkillsRouterTabClient() {
   const error = loaded.key === selected ? loaded.error : "";
 
   const agents = SKILL_ROUTER_AGENTS;
-  const connectedCount = agents.filter((a) => (agentState[a.id]?.status || "guide") === "connected").length;
+  // skill-agent-status keys Claude Code as "claude"; the manifest calls it "claude-code".
+  const connectedCount = agents.filter(
+    (a) => (agentState[a.id === "claude-code" ? "claude" : a.id]?.status || "guide") === "connected"
+  ).length;
 
   useEffect(() => {
     if (!selected) return;
@@ -654,19 +462,39 @@ export default function SkillsRouterTabClient() {
               <div key={rec.id} className="rounded-lg border border-border-subtle bg-surface-2/30 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-text-main">{rec.title}</span>
-                  <span className="font-mono text-[10px] text-text-muted">{rec.skills.length} {translate("skills")}</span>
+                  <span className="font-mono text-[10px] text-text-muted">
+                    {rec.skills.length + (rec.missing?.length || 0)} {translate("skills")}
+                    {(rec.missing?.length || 0) > 0 ? ` · ${rec.missing.length} ${translate("not installed")}` : ""}
+                  </span>
                 </div>
                 <p className="mt-1 text-[11px] text-text-muted">{rec.blurb}</p>
+                {Array.isArray(rec.workflow) && rec.workflow.length > 0 && (
+                  <ol className="mt-1.5 flex flex-col gap-0.5">
+                    {rec.workflow.map((step) => (
+                      <li key={step} className="text-[11px] leading-snug text-text-muted">{step}</li>
+                    ))}
+                  </ol>
+                )}
                 <div className="mt-2 flex flex-wrap gap-1">
                   {rec.skills.map((s) => (
                     <button
                       key={s.id}
                       type="button"
                       onClick={() => setSelected(s.id)}
+                      title={s.blurb || s.description || s.name}
                       className="rounded border border-border-subtle px-2 py-0.5 text-[10px] font-medium text-text-main hover:bg-surface-2"
                     >
                       {s.name}
                     </button>
+                  ))}
+                  {(rec.missing || []).map((s) => (
+                    <span
+                      key={s.id}
+                      title={s.url ? `${s.blurb || s.name} — ${s.url}` : s.blurb || s.name}
+                      className="rounded border border-dashed border-border-subtle px-2 py-0.5 text-[10px] font-medium text-text-muted"
+                    >
+                      {s.name} · {translate("not installed")}
+                    </span>
                   ))}
                 </div>
               </div>
@@ -678,7 +506,7 @@ export default function SkillsRouterTabClient() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           { label: "TOTAL SKILLS", value: catalog.length || SKILL_ROUTER_STATS.totalSkills, delta: `${liveGroups.length} sources`, color: "text-emerald-500" },
-          { label: "ACTIVE AGENTS", value: connectedCount, delta: `${agents.length} targets`, color: "text-emerald-500" },
+          { label: "ACTIVE AGENTS", value: connectedCount, delta: "detected on this machine", color: "text-emerald-500" },
           { label: "ROUTED TODAY", value: SKILL_ROUTER_STATS.routedToday.toLocaleString(), delta: "↑ 18%", color: "text-emerald-500" },
           { label: "SYNC STATUS", value: SKILL_ROUTER_STATS.syncStatus, delta: SKILL_ROUTER_STATS.lastRun, color: "text-sky-500" },
         ].map((c) => (
@@ -690,11 +518,12 @@ export default function SkillsRouterTabClient() {
         ))}
       </div>
 
-      <AgentSyncCard
+      <AgentRoutingPanel
         agents={agents}
         agentState={agentState}
-        openAgent={openAgent}
-        setOpenAgent={setOpenAgent}
+        catalog={catalog}
+        roots={roots}
+        strixMeta={strixMeta}
       />
 
       <Card
@@ -704,24 +533,11 @@ export default function SkillsRouterTabClient() {
         elev
       >
         <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-2/30 px-3 py-2">
-            <div className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted/70">AI</span>
-              <span className="text-xs text-text-muted">AI Library organises your skills with a provider you choose.</span>
-            </div>
-            <Link
-              href="/dashboard/skills-router/tidy"
-              className="inline-flex shrink-0 items-center gap-1 rounded border border-primary/40 bg-primary/10 px-3 py-1.5 text-[12px] font-semibold text-primary hover:bg-primary/20"
-            >
-              <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
-              Open AI Library
-            </Link>
-          </div>
           <div className="flex flex-wrap items-center gap-2">
             <input
               value={libQuery}
               onChange={(e) => setLibQuery(e.target.value)}
-              placeholder={translate("Search 1269 skills by name or description…")}
+              placeholder={translate("Search skills by name or description…")}
               className="min-w-0 flex-1 rounded border border-border-subtle bg-surface px-2 py-1 text-[12px] text-text-main placeholder:text-text-muted/60 focus:border-primary focus:outline-none sm:max-w-sm"
             />
             <span className="font-mono text-[11px] text-text-muted">
@@ -729,8 +545,7 @@ export default function SkillsRouterTabClient() {
             </span>
           </div>
 
-          {/* The library scrolls inside its own box: 1269 skills would otherwise push
-              the preview panel a screen and a half down the page. */}
+          {/* Scroll inside its own box so a long list doesn't push the preview down. */}
           <div className="max-h-[30rem] overflow-y-auto rounded-lg border border-border-subtle bg-surface/20 p-2">
             <div className="flex flex-col gap-3">
               {libGroups.map((group) => (

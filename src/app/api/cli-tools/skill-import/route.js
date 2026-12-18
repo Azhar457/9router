@@ -188,7 +188,8 @@ export async function GET(req) {
   }
 
   // Remote mode: ?repo=<id> — one of the featured repos. ?repo=all imports every
-  // featured repo in sequence (the "Import all" bulk action).
+  // featured repo in sequence. The dashboard no longer calls this (it hands the
+  // user a copy-paste install prompt instead); the endpoint stays for API callers.
   const repoId = url.searchParams.get("repo");
   if (repoId === "all") {
     const results = [];

@@ -51,7 +51,7 @@ export const FEATURED_REPOS = [
     repo: "pbakaus/impeccable",
     url: "https://github.com/pbakaus/impeccable",
     match: ["impeccable"],
-    blurb: "Frontend design skill by Paul Bakaus — tidy interfaces, no generic AI-slop patterns.",
+    blurb: "Use LAST, to polish: tidy interfaces, spacing/type/color/copy/motion — no generic AI-slop patterns (Paul Bakaus).",
   },
   {
     id: "hallmark",
@@ -59,7 +59,7 @@ export const FEATURED_REPOS = [
     repo: "Nutlope/hallmark",
     url: "https://github.com/Nutlope/hallmark",
     match: ["hallmark"],
-    blurb: "Design skill by Hassan El Mghari (Nutlope) — material themes, browser linting, visual checks.",
+    blurb: "Use AFTER a draft exists, to audit: brand/theme coherence, material themes, browser linting, visual checks (Nutlope).",
   },
   {
     id: "modern-web-guidance",
@@ -102,7 +102,7 @@ export const FEATURED_REPOS = [
     repo: "anthropics/skills",
     url: "https://github.com/anthropics/skills",
     match: ["skills/frontend-design", "/frontend-design/"],
-    blurb: "Anthropic — distinctive visual design, deliberate type, no templated defaults.",
+    blurb: "Use FIRST, to build new UI: distinctive visual design, deliberate type, no templated defaults (Anthropic).",
   },
   {
     id: "taste-skill",
@@ -185,6 +185,17 @@ function featuredFor(file) {
 // Recommend a small set of skills to install together, for each goal. The router
 // serves this so a user who has nothing installed knows exactly what to import first.
 export const FEATURED_RECOMMENDATIONS = [
+  {
+    id: "core-3-design",
+    title: "Core 3 — build, audit, polish a UI that doesn't look AI-generated",
+    skillIds: ["frontend-design", "hallmark", "impeccable"],
+    blurb: "Start here for any frontend work. Three skills, used in order: frontend-design builds the interface, hallmark audits the draft, impeccable polishes the result.",
+    workflow: [
+      "1. frontend-design — BUILD first: create the page/component with distinctive visual design and deliberate type.",
+      "2. hallmark — AUDIT next: check brand/theme coherence, material themes, browser linting and visual details against the draft.",
+      "3. impeccable — POLISH last: tidy spacing, color, type, copy and motion; remove generic AI-slop patterns.",
+    ],
+  },
   {
     id: "design-anti-slop",
     title: "Build a UI that doesn't look AI-generated",

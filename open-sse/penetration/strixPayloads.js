@@ -58,6 +58,18 @@ const STRIX_GROUPS = [
   { cat: "top-level", dir: "top-level-skills" },
 ];
 
+// Curated bug-bounty workflow, in pull order: scope/test the web app → cover
+// APIs and the OWASP Top 10 → prove the finding (PoC) → score it (CVSS).
+// Pointer mode only — these ids are fetched on demand via /api/developer/skill-raw;
+// the vulnerability/framework/cloud skills stay one fetch away from the index.
+export const STRIX_BUG_BOUNTY_WORKFLOW = [
+  "strix:top-level:web-app-penetration-testing",
+  "strix:top-level:api-security-testing",
+  "strix:top-level:owasp-top-10-testing",
+  "strix:top-level:proof_of_concept",
+  "strix:top-level:cvss_scoring",
+];
+
 /**
  * @typedef {object} StrixPayloadRow
  * @property {string} id  "strix:<cat>:<name>"
