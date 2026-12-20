@@ -53,7 +53,14 @@ const modelsListCache = new Map();
 
 function modelsListFingerprint({ connections, nodes, combos, customModels, modelAliases, disabledByAlias }) {
   const parts = [];
-  for (const c of connections) parts.push(`${c.id}:${c.provider}:${c.updatedAt}`);
+  // enabledModels/prefix shape the published list but are not guaranteed to
+  // bump updatedAt, so they must be part of the fingerprint themselves.
+  for (const c of connections) {
+    const enabled = c?.providerSpecificData?.enabledModels;
+    const enabledKey = Array.isArray(enabled) ? enabled.join(",") : "";
+    const prefix = c?.providerSpecificData?.prefix || "";
+    parts.push(`${c.id}:${c.provider}:${c.updatedAt}:${prefix}:${enabledKey}`);
+  }
   for (const n of nodes) parts.push(`${n.id}:${n.type}:${n.updatedAt}`);
   for (const c of combos) parts.push(`${c.id}:${c.updatedAt}`);
   for (const m of customModels) parts.push(`${m.providerAlias}|${m.id}:${m.type || m.kind || "llm"}`);

@@ -43,6 +43,8 @@ function detectUpstreamProvider(provider, credentials) {
   if (!raw) return provider;
   let host = null;
   try { host = new URL(raw).hostname.toLowerCase(); } catch { /* keep raw */ }
+  // An unparseable baseUrl has no host to match on — keep the node provider id.
+  if (!host) return provider;
   for (const o of UPSTREAM_BASE_OVERRIDES) {
     const oHost = o.base.replace(/^https:\/\//, "").replace(/\/.*$/, "").toLowerCase();
     if (host === oHost || oHost.includes(host) || host.includes(oHost)) return o.provider;

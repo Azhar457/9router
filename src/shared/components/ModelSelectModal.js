@@ -600,6 +600,17 @@ export default function ModelSelectModal({
   const [modelTestResults, setModelTestResults] = useState({});
   const [testingVisible, setTestingVisible] = useState(false);
 
+  const visibleFailed = useMemo(() => {
+    return visibleModels.filter((m) => {
+      const r = modelTestResults[m.value];
+      return r && r.ok === false && !r.loading;
+    });
+  }, [visibleModels, modelTestResults]);
+
+  const visibleFailedAdded = useMemo(() => {
+    return visibleFailed.filter((m) => addedModelValues.includes(m.value));
+  }, [visibleFailed, addedModelValues]);
+
   const runModelTest = async (value) => {
     setModelTestResults((prev) => ({ ...prev, [value]: { loading: true } }));
     try {
@@ -620,11 +631,11 @@ export default function ModelSelectModal({
     }
   };
 
-  const handleTestAllVisible = async () => {
-    const targets = visibleModels.map((m) => m.value);
+  const runBatchTest = async (values) => {
+    const targets = values.filter(Boolean);
     if (!targets.length || testingVisible) return;
     setTestingVisible(true);
-    // Bounded parallelism: a filtered "Test All" can span hundreds of models.
+    // Bounded parallelism: a filtered batch can span hundreds of models.
     let next = 0;
     const worker = async () => {
       while (next < targets.length) {
@@ -632,11 +643,12 @@ export default function ModelSelectModal({
         await runModelTest(value);
       }
     };
-    await Promise.all(
-      Array.from({ length: Math.min(4, targets.length) }, worker)
-    );
+    await Promise.all(Array.from({ length: Math.min(4, targets.length) }, worker));
     setTestingVisible(false);
   };
+
+  const handleTestAllVisible = () => runBatchTest(visibleModels.map((m) => m.value));
+  const handleTestSelectedVisible = () => runBatchTest(visibleAdded.map((m) => m.value));
 
   const testResultBadge = (value) => {
     const result = modelTestResults[value];
@@ -682,6 +694,16 @@ export default function ModelSelectModal({
     } else if (onDeselect) {
       visibleAdded.forEach((model) => onDeselect(model));
     }
+  };
+
+  const handleDisableFailed = () => {
+    const targets = visibleFailedAdded.length > 0 ? visibleFailedAdded : visibleFailed;
+    if (targets.length === 0) return;
+    // Deselect failed models that are currently selected; no-op for unselected.
+    const selectedTargets = targets.filter((m) => addedModelValues.includes(m.value));
+    if (selectedTargets.length === 0) return;
+    if (onDeselectBatch) onDeselectBatch(selectedTargets);
+    else if (onDeselect) selectedTargets.forEach((m) => onDeselect(m));
   };
 
   const handleSelect = (model) => {
@@ -775,7 +797,7 @@ export default function ModelSelectModal({
               <button
                 type="button"
                 onClick={handleTestAllVisible}
-                disabled={testingVisible}
+                disabled={testingVisible || visibleModels.length === 0}
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-surface-2 text-text-main border border-border hover:border-primary transition-colors cursor-pointer disabled:opacity-50"
                 title="Send a test request through the gateway for every filtered model"
               >
@@ -784,6 +806,30 @@ export default function ModelSelectModal({
                 </span>
                 {testingVisible ? "Testing…" : `Test All (${visibleModels.length})`}
               </button>
+              {!closeOnSelect && visibleAdded.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleTestSelectedVisible}
+                  disabled={testingVisible}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors cursor-pointer disabled:opacity-50"
+                  title="Send a test request only for models currently selected/added"
+                >
+                  <span className={`material-symbols-outlined text-[12px] leading-none ${testingVisible ? "animate-spin" : ""}`}>
+                    {testingVisible ? "progress_activity" : "checklist"}
+                  </span>
+                  {testingVisible ? "Testing…" : `Test selected (${visibleAdded.length})`}
+                </button>
+              )}
+              {visibleFailedAdded.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleDisableFailed}
+                  className="px-2 py-0.5 rounded text-[11px] font-medium bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors cursor-pointer"
+                  title="Deselect models that failed the gateway test"
+                >
+                  Disable failed ({visibleFailedAdded.length})
+                </button>
+              )}
               {!closeOnSelect && visibleUnadded.length > 0 && (
                 <button
                   type="button"
@@ -893,11 +939,12 @@ export default function ModelSelectModal({
               </div>
 
             <div className="flex flex-wrap gap-1.5">
-              {group.models.map((model) => {
+              {group.models.map((model, modelIndex) => {
                 const isSelected = selectedModel === model.value;
                 const isPlaceholder = model.isPlaceholder;
+                const rowKey = `${providerId}:${model.value || model.id || "model"}:${modelIndex}`;
                 return (
-                  <span key={model.value} className="group inline-flex items-center gap-0.5">
+                  <span key={rowKey} className="group inline-flex items-center gap-0.5">
                   <button
                     onClick={() => handleSelect(model)}
                     title={isPlaceholder ? "Select to pre-fill, then edit model ID in the input" : undefined}

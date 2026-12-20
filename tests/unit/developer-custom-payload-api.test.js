@@ -242,9 +242,10 @@ describe("POST — import URL", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.saved).toBe(5);
+    // Fork hashes lossy transformed stems to prevent collisions (19b002aa).
     expect(body.names.sort()).toEqual([
       "aux-file.txt",                 // segmen `con` dibuang (reserved Windows), stem `aux` → `-file`
-      "my-payload.md",
+      "my-payload-dcce4e.md",
       "nul-file.txt",                 // stem `nul` reserved Windows → akhiran `-file`
       "sub/nested.txt",
       "sub/sub-dir/deep.txt",         // folder `sub dir.` → trailing dot di-strip → `sub-dir`
@@ -253,7 +254,7 @@ describe("POST — import URL", () => {
     expect(readFileSync(path.join(lib.dir, "sub", "nested.txt"), "utf8")).toBe("nested repo payload");
     const list = await (await route.GET(get())).json();
     expect(list.rows.map((r) => r.id).sort().join(",")).toBe(
-      "f:custom:aux-file,f:custom:my-payload,f:custom:nul-file,f:custom:sub-nested,f:custom:sub-sub-dir-deep"
+      "f:custom:aux-file,f:custom:my-payload-dcce4e,f:custom:nul-file,f:custom:sub-nested,f:custom:sub-sub-dir-deep"
     );
     // temp tar dir dibersihkan di finally (dir route = `9r-custom-<timestamp>`, full digit)
     expect(readdirSync(os.tmpdir()).filter((d) => /^9r-custom-\d+$/.test(d))).toEqual([]);

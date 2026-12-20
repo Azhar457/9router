@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useNotificationStore } from "@/store/notificationStore";
 import Sidebar from "../Sidebar";
 import Header from "../Header";
+import FloatingOrbitalNav from "../FloatingOrbitalNav";
 
 function getToastStyle(type) {
   if (type === "success") {
@@ -125,6 +126,7 @@ export default function DashboardLayout({ children }) {
           </div>
         </div>
       </main>
+      <FloatingOrbitalNav />
     </div>
   );
 }

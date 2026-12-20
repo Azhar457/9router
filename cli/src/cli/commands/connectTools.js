@@ -182,6 +182,66 @@ const codex = {
 
 // ── OpenCode ────────────────────────────────────────────────────────────────
 const opencodePath = () => path.join(home(), ".config", "opencode", "opencode.json");
+const OPENCODE_PROVIDER_ID = "9router";
+const OPENCODE_V2_PACKAGE = "@opencode/ai/providers/openai-compatible";
+
+const getOpencodeProvider = (config) => {
+  if (config?.providers?.[OPENCODE_PROVIDER_ID]) {
+    return { container: "providers", provider: config.providers[OPENCODE_PROVIDER_ID], v2: true };
+  }
+  if (config?.provider?.[OPENCODE_PROVIDER_ID]) {
+    return { container: "provider", provider: config.provider[OPENCODE_PROVIDER_ID], v2: false };
+  }
+  return null;
+};
+
+// OpenCode V2 uses variants: [{ id, body }]; V1 used an object keyed by level.
+const normalizeVariants = (variants) => {
+  if (Array.isArray(variants)) return variants;
+  if (variants && typeof variants === "object") {
+    return Object.entries(variants).map(([id, value]) => ({
+      id,
+      body: value && typeof value === "object" && !Array.isArray(value) ? value : { reasoningEffort: id },
+    }));
+  }
+  return null;
+};
+
+const buildModelEntry = (model, existingModel) => {
+  const entry = { ...(existingModel || {}) };
+  delete entry.modalities;
+  entry.name = model;
+  entry.capabilities = { input: ["text", "image"], output: ["text"] };
+  const variants = normalizeVariants(existingModel?.variants);
+  if (variants) entry.variants = variants;
+  else delete entry.variants;
+  return entry;
+};
+
+const migrateProviderToV2 = (existingProvider) => {
+  const settings = { ...(existingProvider.settings || {}) };
+  const options = existingProvider.options || {};
+  if (!settings.baseURL && options.baseURL) settings.baseURL = options.baseURL;
+  if (!settings.apiKey && options.apiKey) settings.apiKey = options.apiKey;
+
+  const models = {};
+  for (const [name, model] of Object.entries(existingProvider.models || {})) {
+    models[name] = buildModelEntry(name, model);
+  }
+
+  const migrated = {
+    ...existingProvider,
+    name: existingProvider.name || "9router",
+    canonical: existingProvider.canonical || "openai",
+    package: existingProvider.package || OPENCODE_V2_PACKAGE,
+    settings,
+    models,
+  };
+  delete migrated.npm;
+  delete migrated.options;
+  if (existingProvider.env) migrated.env = existingProvider.env;
+  return migrated;
+};
 
 const opencode = {
   id: "opencode",
@@ -195,12 +255,16 @@ const opencode = {
   async apply({ baseUrl, apiKey, model }) {
     const file = opencodePath();
     const cfg = readJson(file) || {};
-    cfg.provider = cfg.provider || {};
-    const p = cfg.provider["9router"] || { npm: "@ai-sdk/openai-compatible", options: {}, models: {} };
-    p.options = { ...p.options, baseURL: v1(baseUrl), apiKey };
-    p.models = p.models || {};
-    p.models[model] = { name: model, modalities: { input: ["text", "image"], output: ["text"] } };
-    cfg.provider["9router"] = p;
+    const provider = migrateProviderToV2(getOpencodeProvider(cfg)?.provider || {});
+    provider.settings = { ...(provider.settings || {}), baseURL: v1(baseUrl), apiKey };
+    provider.models = provider.models || {};
+    provider.models[model] = buildModelEntry(model, provider.models[model]);
+    cfg.providers = cfg.providers || {};
+    cfg.providers[OPENCODE_PROVIDER_ID] = provider;
+    if (cfg.provider && typeof cfg.provider === "object") {
+      delete cfg.provider[OPENCODE_PROVIDER_ID];
+      if (Object.keys(cfg.provider).length === 0) delete cfg.provider;
+    }
     cfg.model = `9router/${model}`;
     cfg.agent = cfg.agent || {};
     cfg.agent.explorer = {
@@ -213,24 +277,33 @@ const opencode = {
   },
   async show() {
     const cfg = readJson(opencodePath()) || {};
-    const p = cfg.provider?.["9router"];
+    const p = getOpencodeProvider(cfg)?.provider;
     const models = {};
     if (isStr(cfg.model)) models.main = cfg.model;
     if (isStr(cfg.agent?.explorer?.model)) models.explorer = cfg.agent.explorer.model;
     const listed = Object.keys(p?.models || {});
     if (listed.length) models.available = listed.join(", ");
-    return { baseUrl: p?.options?.baseURL, apiKey: p?.options?.apiKey, models, active: !!cfg.model?.startsWith("9router/") };
+    return {
+      baseUrl: p?.settings?.baseURL || p?.options?.baseURL,
+      apiKey: p?.settings?.apiKey || p?.options?.apiKey,
+      models,
+      active: !!cfg.model?.startsWith("9router/"),
+    };
   },
   async reset() {
     const file = opencodePath();
     const cfg = readJson(file);
     if (!cfg) return [];
-    if (cfg.provider) delete cfg.provider["9router"];
+    for (const container of [cfg.providers, cfg.provider]) {
+      if (container) delete container[OPENCODE_PROVIDER_ID];
+    }
     if (cfg.model?.startsWith("9router/")) delete cfg.model;
     if (cfg.agent?.explorer?.model?.startsWith("9router/")) {
       delete cfg.agent.explorer;
       if (Object.keys(cfg.agent).length === 0) delete cfg.agent;
     }
+    if (cfg.provider && Object.keys(cfg.provider).length === 0) delete cfg.provider;
+    if (cfg.providers && Object.keys(cfg.providers).length === 0) delete cfg.providers;
     rewriteFile(file, JSON.stringify(cfg, null, 2));
     return [file];
   },

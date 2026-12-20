@@ -57,11 +57,16 @@ const COOLDOWN = {
  *   - backoff: true = use exponential backoff (rate limit)
  *   - noFallback: true = do NOT switch accounts and do NOT lock; propagate
  *                  the error to the client immediately (used for upstream
- *                  model-degraded errors that affect every account equally,
- *                  e.g. NVIDIA "DEGRADED function cannot be invoked").
+ *                  model-degraded errors that affect every account equally
+ *                  on non-NVIDIA providers).
  */
 export const ERROR_RULES = [
   // --- Text-based rules (checked first, order = priority) ---
+  // Provider-scoped rules come first so a specific upstream contract beats the
+  // generic wording rules below it: NVIDIA NIM answers 400 "DEGRADED function
+  // cannot be invoked" when only that model cluster is unhealthy, which must lock
+  // the model (modelScoped) rather than the API key or the whole request.
+  { provider: "nvidia", text: "degraded", cooldownMs: 15 * 60 * 1000, modelScoped: true },
   // Upstream model degraded / unavailable — not account-scoped, don't lock.
   { text: "function cannot be invoked", noFallback: true },
   { text: "degraded",                   noFallback: true },

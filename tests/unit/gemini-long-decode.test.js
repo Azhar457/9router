@@ -2,7 +2,7 @@
 // Wire shapes probed live: the Gemini API takes a top-level continuationToken and Antigravity
 // takes request.continuationToken (both TYPE_BYTES); Hydrogen on Antigravity accepts
 // maxOutputTokens up to 1,000,000.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.fn();
 vi.mock("../../open-sse/utils/proxyFetch.js", () => ({
@@ -58,7 +58,9 @@ describe("long decode gating", () => {
 });
 
 describe("Gemini API (generateContent) long decode", () => {
-  const gemini = getExecutor("gemini");
+  // getExecutor is async (executors lazy-load) — await it once per describe.
+  let gemini;
+  beforeAll(async () => { gemini = await getExecutor("gemini"); });
   const run = (stream, generationConfig = { maxOutputTokens: LONG }, model = "gemini-4-hydrogen") =>
     gemini.execute({ model, body: { contents, generationConfig }, stream, credentials: { apiKey: "k" } });
 
@@ -152,7 +154,8 @@ describe("Gemini API (generateContent) long decode", () => {
 });
 
 describe("Antigravity (Cloud Code envelope) long decode", () => {
-  const ag = getExecutor("antigravity");
+  let ag;
+  beforeAll(async () => { ag = await getExecutor("antigravity"); });
   const credentials = { accessToken: "t", projectId: "project", connectionId: "connection" };
   const run = (model, maxOutputTokens, stream = false) => ag.execute({
     model,

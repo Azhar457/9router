@@ -33,6 +33,51 @@ const EMPTY_CAPACITY_ADAPTER = {
 };
 const upgradeLegacyModel = (m) => (m === "oc/mimo-v2.5-free" ? DEFAULT_FALLBACK_MODEL : m);
 
+function parseModelRef(model) {
+  if (typeof model !== "string") return { provider: null, id: "" };
+  const slash = model.indexOf("/");
+  if (slash <= 0) return { provider: null, id: model };
+  return { provider: model.slice(0, slash), id: model.slice(slash + 1) };
+}
+
+function getModelAvailability(model, activeProviders) {
+  if (!model || typeof model !== "string") return { available: false, reason: "Invalid model ref" };
+  const { provider, id } = parseModelRef(model);
+  if (!provider) return { available: false, reason: "Missing provider prefix" };
+
+  const providerId = resolveProviderId(provider);
+  const providerDef = AI_PROVIDERS[providerId] || AI_PROVIDERS[provider];
+  if (!providerDef) return { available: false, reason: `Unknown provider: ${provider}` };
+
+  if (providerDef.noAuth) return { available: true, reason: "" };
+
+  const conns = (activeProviders || []).filter((c) => c.provider === providerId && c.isActive !== false);
+  if (conns.length === 0) return { available: false, reason: "Provider not connected/enabled" };
+
+  // If any active connection defines enabledModels, enforce it.
+  const explicit = [];
+  for (const conn of conns) {
+    const list = conn?.providerSpecificData?.enabledModels;
+    if (Array.isArray(list) && list.length > 0) explicit.push(...list);
+  }
+  if (explicit.length > 0) {
+    const set = new Set(explicit);
+    const alias = providerDef.alias || provider;
+    const ok = set.has(model) || set.has(id) || set.has(`${alias}/${id}`);
+    if (!ok) return { available: false, reason: "Model disabled/deleted in provider" };
+  }
+  return { available: true, reason: "" };
+}
+
+function getComboMissingModels(combo, activeProviders) {
+  const missing = [];
+  for (const m of combo.models || []) {
+    const st = getModelAvailability(m, activeProviders);
+    if (!st.available) missing.push({ model: m, reason: st.reason || "Unavailable" });
+  }
+  return missing;
+}
+
 // Backward-compat: legacy stored form was an array of {model, enabled}.
 function normalizeCapEntry(entry) {
   if (Array.isArray(entry)) {
@@ -85,7 +130,7 @@ export default function CombosPage() {
 
   useEffect(() => {
     queueMicrotask(() => fetchData());
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Drop stale selection when the combo list changes (delete / refresh).
   useEffect(() => {
@@ -565,6 +610,7 @@ export default function CombosPage() {
                   getCaps={getCaps}
                   comboByName={comboByName}
                   activeProviders={activeProviders}
+                  missingModels={getComboMissingModels(combo, activeProviders)}
                   copied={copied}
                   onCopy={copy}
                   onEdit={() => setEditingCombo(combo)}
@@ -656,7 +702,7 @@ function getRouterModelStatus(routerModel, activeProviders) {
   return { ready: false, label: "Not configured", providerId };
 }
 
-function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], copied, onCopy, onEdit, onDelete, strategy = {}, onSetStrategy, selected = false, onToggleSelect }) {
+function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], missingModels = [], copied, onCopy, onEdit, onDelete, strategy = {}, onSetStrategy, selected = false, onToggleSelect }) {
   const [showJudgeSelect, setShowJudgeSelect] = useState(false);
   const [showRouterSelect, setShowRouterSelect] = useState(false);
   const [showPolicyModal, setShowPolicyModal] = useState(false);
@@ -713,6 +759,19 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
                 <span>ctx {fmtK(comboCaps.contextWindow)}</span>
                 <span className="opacity-40">·</span>
                 <span>max {fmtK(comboCaps.maxOutput)}</span>
+              </div>
+            )}
+            {missingModels.length > 0 && (
+              <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                  <span className="material-symbols-outlined text-[14px]">warning</span>
+                  <span>{missingModels.length} model ref unavailable</span>
+                </div>
+                <p className="mt-0.5 text-[10px] text-amber-700/90 dark:text-amber-400/90">
+                  {missingModels.slice(0, 3).map((m) => m.model).join(", ")}
+                  {missingModels.length > 3 ? ` +${missingModels.length - 3} more` : ""}
+                  . Disabled/deleted provider model still referenced. Edit combo to replace.
+                </p>
               </div>
             )}
             {/* Fusion: judge picker (Auto = first model) */}
@@ -1302,7 +1361,34 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
 
           {/* Models */}
           <div>
-            <label className="text-sm font-medium mb-1.5 block">Models</label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label className="text-sm font-medium block">Models</label>
+              {models.length > 0 && (() => {
+                const unavailable = models.filter((m) => !getModelAvailability(m, activeProviders).available);
+                return (
+                  <div className="flex items-center gap-1.5">
+                    {unavailable.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setModels((prev) => prev.filter((m) => getModelAvailability(m, activeProviders).available))}
+                        className="px-2 py-0.5 rounded text-[11px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition-colors"
+                        title="Remove unavailable/disabled model refs"
+                      >
+                        Remove unavailable ({unavailable.length})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setModels([])}
+                      className="px-2 py-0.5 rounded text-[11px] font-medium bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors"
+                      title="Remove all models"
+                    >
+                      Clear all
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
 
             {models.length === 0 ? (
               <div className="text-center py-4 border border-dashed border-black/10 dark:border-white/10 rounded-lg bg-black/[0.01] dark:bg-white/[0.01]">
@@ -1313,24 +1399,31 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd} modifiers={[restrictToVerticalAxis, restrictToParentElement]}>
               <SortableContext items={modelItems.map((m) => m.uid)} strategy={verticalListSortingStrategy}>
                 <div className="flex max-h-[55vh] min-w-0 flex-col gap-1 overflow-y-auto sm:max-h-[350px]">
-                  {modelItems.map(({ uid, model }, index) => (
-                    <ModelItem
-                      key={uid}
-                      id={uid}
-                      index={index}
-                      model={model}
-                      isFirst={index === 0}
-                      isLast={index === modelItems.length - 1}
-                      onEdit={(newVal) => {
-                        const updated = [...models];
-                        updated[index] = newVal;
-                        setModels(updated);
-                      }}
-                      onMoveUp={() => handleMoveUp(index)}
-                      onMoveDown={() => handleMoveDown(index)}
-                      onRemove={() => handleRemoveModel(index)}
-                    />
-                  ))}
+                  {modelItems.map(({ uid, model }, index) => {
+                    const avail = getModelAvailability(model, activeProviders);
+                    return (
+                      <div key={uid} className={!avail.available ? "rounded-md ring-1 ring-amber-500/30" : ""}>
+                        <ModelItem
+                          id={uid}
+                          index={index}
+                          model={model}
+                          isFirst={index === 0}
+                          isLast={index === modelItems.length - 1}
+                          onEdit={(newVal) => {
+                            const updated = [...models];
+                            updated[index] = newVal;
+                            setModels(updated);
+                          }}
+                          onMoveUp={() => handleMoveUp(index)}
+                          onMoveDown={() => handleMoveDown(index)}
+                          onRemove={() => handleRemoveModel(index)}
+                        />
+                        {!avail.available && (
+                          <p className="px-2 pb-1 text-[10px] text-amber-700 dark:text-amber-400">{avail.reason}</p>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </SortableContext>
             </DndContext>

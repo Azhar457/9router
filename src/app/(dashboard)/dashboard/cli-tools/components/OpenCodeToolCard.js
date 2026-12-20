@@ -97,13 +97,17 @@ export default function OpenCodeToolCard({ tool, isExpanded, onToggle, baseUrl, 
   }
 }
 
-  const currentBaseUrl = status?.config?.provider?.["9router"]?.options?.baseURL || "";
+  const currentBaseUrl = status?.config?.providers?.["9router"]?.settings?.baseURL
+    || status?.config?.provider?.["9router"]?.options?.baseURL
+    || "";
 
   function getConfigStatus() {
   if (!status?.installed) return null;
   if (!status.config) return "not_configured";
   if (!status.has9Router) return "not_configured";
-  const url = status.config?.provider?.["9router"]?.options?.baseURL || "";
+  const url = status.config?.providers?.["9router"]?.settings?.baseURL
+    || status.config?.provider?.["9router"]?.options?.baseURL
+    || "";
   return matchKnownEndpoint(url, {
     tunnelPublicUrl,
     tailscaleUrl
@@ -247,7 +251,7 @@ export default function OpenCodeToolCard({ tool, isExpanded, onToggle, baseUrl, 
   modelsToShow.forEach(m => {
     modelsObj[m] = {
       name: m,
-      modalities: {
+      capabilities: {
         input: ["text", "image"],
         output: ["text"]
       }
@@ -256,10 +260,13 @@ export default function OpenCodeToolCard({ tool, isExpanded, onToggle, baseUrl, 
   return [{
     filename: "~/.config/opencode/opencode.json",
     content: JSON.stringify({
-      provider: {
+      $schema: "https://opencode.ai/config.json",
+      providers: {
         "9router": {
-          npm: "@ai-sdk/openai-compatible",
-          options: {
+          name: "9router",
+          canonical: "openai",
+          package: "@opencode/ai/providers/openai-compatible",
+          settings: {
             baseURL: getEffectiveBaseUrl(),
             apiKey: keyToUse
           },
@@ -364,12 +371,12 @@ export default function OpenCodeToolCard({ tool, isExpanded, onToggle, baseUrl, 
                 </div>
 
                 {/* Current configured */}
-                {status?.config?.provider?.["9router"]?.options?.baseURL && (
+                {currentBaseUrl && (
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[8rem_auto_1fr_auto] sm:items-center sm:gap-2">
                     <span className="text-xs font-semibold text-text-main sm:text-right sm:text-sm">Current</span>
                     <span className="material-symbols-outlined hidden text-text-muted text-[14px] sm:inline">arrow_forward</span>
                     <span className="min-w-0 truncate rounded bg-surface/40 px-2 py-2 text-xs text-text-muted sm:py-1.5">
-                      {status.config.provider["9router"].options.baseURL}
+                      {currentBaseUrl}
                     </span>
                   </div>
                 )}

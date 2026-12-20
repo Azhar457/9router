@@ -21,6 +21,22 @@ const ALIAS_TO_PROVIDER_ID = {
   ...ALIAS_TO_ID,
 };
 
+const OPENCODE_PROVIDER_ID = "9router";
+const OPENCODE_V2_PACKAGE = "@opencode/ai/providers/openai-compatible";
+
+// OpenCode V2 represents effort variants as an array of { id, body } entries,
+// while V1 used an object keyed by level. Accept both when migrating.
+const normalizeVariants = (variants) => {
+  if (Array.isArray(variants)) return variants;
+  if (variants && typeof variants === "object") {
+    return Object.entries(variants).map(([id, value]) => ({
+      id,
+      body: value && typeof value === "object" && !Array.isArray(value) ? value : { reasoningEffort: id },
+    }));
+  }
+  return null;
+};
+
 // opencode "variants" built from the levels 9Router itself offers for a model
 // ("alias/model" → same set as the dashboard picker). Returns null when the
 // model has no reasoning levels, so nothing is written for it.
@@ -30,7 +46,56 @@ const buildEffortVariants = (fullModelId) => {
   const alias = fullModelId.slice(0, slash);
   const levels = getThinkingLevels(ALIAS_TO_PROVIDER_ID[alias] || alias, fullModelId.slice(slash + 1));
   if (!Array.isArray(levels) || levels.length === 0) return null;
-  return Object.fromEntries(levels.map((level) => [level, { reasoningEffort: level }]));
+  return levels.map((level) => ({ id: level, body: { reasoningEffort: level } }));
+};
+
+const buildModelEntry = (model, existingModel) => {
+  const entry = { ...(existingModel || {}) };
+  delete entry.modalities;
+  entry.name = model;
+  entry.capabilities = { input: ["text", "image"], output: ["text"] };
+  const variants = normalizeVariants(existingModel?.variants) || buildEffortVariants(model);
+  if (variants) entry.variants = variants;
+  else delete entry.variants;
+  return entry;
+};
+
+// OpenCode V2 moves the provider under `providers` and swaps npm/options for
+// package/settings. `canonical: "openai"` lets the openai-compatible package
+// resolve credentials the same way it does for the built-in OpenAI provider.
+const migrateProviderToV2 = (existingProvider) => {
+  const settings = { ...(existingProvider.settings || {}) };
+  const options = existingProvider.options || {};
+  if (!settings.baseURL && options.baseURL) settings.baseURL = options.baseURL;
+  if (!settings.apiKey && options.apiKey) settings.apiKey = options.apiKey;
+
+  const models = {};
+  for (const [name, model] of Object.entries(existingProvider.models || {})) {
+    models[name] = buildModelEntry(name, model);
+  }
+
+  const migrated = {
+    ...existingProvider,
+    name: existingProvider.name || "9router",
+    canonical: existingProvider.canonical || "openai",
+    package: existingProvider.package || OPENCODE_V2_PACKAGE,
+    settings,
+    models,
+  };
+  delete migrated.npm;
+  delete migrated.options;
+  if (existingProvider.env) migrated.env = existingProvider.env;
+  return migrated;
+};
+
+const getOpencodeProvider = (config) => {
+  if (config?.providers?.[OPENCODE_PROVIDER_ID]) {
+    return { container: "providers", provider: config.providers[OPENCODE_PROVIDER_ID], v2: true };
+  }
+  if (config?.provider?.[OPENCODE_PROVIDER_ID]) {
+    return { container: "provider", provider: config.provider[OPENCODE_PROVIDER_ID], v2: false };
+  }
+  return null;
 };
 
 // Check if opencode CLI is installed (via which/where or config file exists)
@@ -69,10 +134,7 @@ const readConfig = async () => {
   }
 };
 
-const has9RouterConfig = (config) => {
-  if (!config?.provider) return false;
-  return !!config.provider["9router"];
-};
+const has9RouterConfig = (config) => !!getOpencodeProvider(config);
 
 // GET - Check opencode CLI and read current settings
 export async function GET() {
@@ -88,8 +150,9 @@ export async function GET() {
     }
 
     const config = await readConfig();
-    const providerConfig = config?.provider?.["9router"];
+    const providerConfig = getOpencodeProvider(config)?.provider;
     const modelMap = providerConfig?.models || {};
+    const baseURL = providerConfig?.settings?.baseURL || providerConfig?.options?.baseURL || null;
 
     return NextResponse.json({
       installed: true,
@@ -99,7 +162,7 @@ export async function GET() {
         opencode: {
           models: Object.keys(modelMap),
           activeModel: config?.model?.startsWith("9router/") ? config.model.replace(/^9router\//, "") : null,
-          baseURL: providerConfig?.options?.baseURL || null,
+          baseURL,
         },
     });
   } catch (error) {
@@ -108,7 +171,7 @@ export async function GET() {
   }
 }
 
-// POST - Apply 9Router-Plinian as openai-compatible provider (multi-model support)
+// POST - Apply 9Router as an OpenAI-compatible provider (OpenCode V2, multi-model)
 export async function POST(request) {
   try {
     const { baseUrl, apiKey, model, models, activeModel, subagentModel } = await request.json();
@@ -125,45 +188,42 @@ export async function POST(request) {
 
     await fs.mkdir(configDir, { recursive: true });
 
-    // Read existing config or start fresh
-    let config = {};
-    try {
-      const existing = await fs.readFile(configPath, "utf-8");
-      config = JSON.parse(existing);
-    } catch { /* No existing config */ }
+    // Read existing config or start fresh (JSONC-safe)
+    const config = (await readConfig()) || {};
 
     const normalizedBaseUrl = baseUrl.endsWith("/v1") ? baseUrl : `${baseUrl}/v1`;
     const keyToUse = await resolveCliApiKey(apiKey);
     const effectiveSubagentModel = subagentModel || modelsArray[0];
 
-    // Ensure provider object
-    if (!config.provider) config.provider = {};
+    // Preserve any existing 9router provider entry (V1 or V2) and its models.
+    const provider = migrateProviderToV2(getOpencodeProvider(config)?.provider || {});
 
-    // Preserve any existing 9router provider entry and its models
-    const existingProvider = config.provider["9router"] || { npm: "@ai-sdk/openai-compatible", options: {}, models: {} };
-
-    // Merge options (overwrite baseURL/apiKey)
-    existingProvider.options = {
-      ...existingProvider.options,
+    // Merge settings (overwrite baseURL/apiKey)
+    provider.settings = {
+      ...(provider.settings || {}),
       baseURL: normalizedBaseUrl,
-      apiKey: keyToUse,
+      apiKey: keyToUse
     };
 
     // Ensure models map exists
-    existingProvider.models = existingProvider.models || {};
+    provider.models = provider.models || {};
 
     // Add or update entries for all requested models
     for (const m of modelsArray) {
       if (!m || typeof m !== "string") continue;
-      const entry = { name: m, modalities: { input: ["text", "image"], output: ["text"] } };
       // Keep variants the user already tuned; only generate them when absent.
-      const variants = existingProvider.models[m]?.variants || buildEffortVariants(m);
-      if (variants) entry.variants = variants;
-      existingProvider.models[m] = entry;
+      provider.models[m] = buildModelEntry(m, provider.models[m]);
     }
 
-    // Save merged provider back
-    config.provider["9router"] = existingProvider;
+    // Save merged provider under the V2 `providers` key
+    config.providers = config.providers || {};
+    config.providers[OPENCODE_PROVIDER_ID] = provider;
+
+    // Migrate away from the deprecated singular `provider` key.
+    if (config.provider && typeof config.provider === "object") {
+      delete config.provider[OPENCODE_PROVIDER_ID];
+      if (Object.keys(config.provider).length === 0) delete config.provider;
+    }
 
     // Set the active model: prefer explicit activeModel, else first of modelsArray
     // If activeModel is explicitly empty string, clear the model
@@ -206,7 +266,7 @@ export async function PATCH(request) {
     let config = {};
     try {
       const existing = await fs.readFile(configPath, "utf-8");
-      config = JSON.parse(existing);
+      config = JSON.parse(existing.replace(/,(\s*[}\]])/g, "$1"));
     } catch (error) {
       if (error.code === "ENOENT") {
         return NextResponse.json({ success: true, message: "No config file found" });
@@ -233,7 +293,28 @@ export async function PATCH(request) {
   }
 }
 
-// DELETE - Remove 9Router-Plinian provider or specific models from config
+const removeOpencodeProvider = (config, modelToRemove) => {
+  const containers = [config.providers, config.provider].filter(Boolean);
+  const provider = containers.map((c) => c[OPENCODE_PROVIDER_ID]).find(Boolean);
+  if (!provider) return;
+
+  if (modelToRemove && provider.models) {
+    delete provider.models[modelToRemove];
+    if (Object.keys(provider.models).length > 0) {
+      if (config.model === `9router/${modelToRemove}`) {
+        // If removed model was active, switch to first remaining model
+        const remainingModels = Object.keys(provider.models);
+        config.model = `9router/${remainingModels[0]}`;
+      }
+      return;
+    }
+  }
+
+  for (const container of containers) delete container[OPENCODE_PROVIDER_ID];
+  if (config.model?.startsWith("9router/")) delete config.model;
+};
+
+// DELETE - Remove 9Router provider or specific models from config
 export async function DELETE(request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -243,7 +324,7 @@ export async function DELETE(request) {
     let config = {};
     try {
       const existing = await fs.readFile(configPath, "utf-8");
-      config = JSON.parse(existing);
+      config = JSON.parse(existing.replace(/,(\s*[}\]])/g, "$1"));
     } catch (error) {
       if (error.code === "ENOENT") {
         return NextResponse.json({ success: true, message: "No config file to reset" });
@@ -251,24 +332,12 @@ export async function DELETE(request) {
       throw error;
     }
 
-    // If specific model provided, remove just that model
-    if (modelToRemove && config.provider?.["9router"]?.models) {
-      delete config.provider["9router"].models[modelToRemove];
-      
-      // If no models left, remove the provider
-      if (Object.keys(config.provider["9router"].models).length === 0) {
-        delete config.provider["9router"];
-        if (config.model?.startsWith("9router/")) delete config.model;
-      } else if (config.model === `9router/${modelToRemove}`) {
-        // If removed model was active, switch to first remaining model
-        const remainingModels = Object.keys(config.provider["9router"].models);
-        config.model = `9router/${remainingModels[0]}`;
-      }
-    } else {
-      // No specific model - remove entire 9router provider
-      if (config.provider) delete config.provider["9router"];
-      if (config.model?.startsWith("9router/")) delete config.model;
-    }
+    // Remove the provider (and optionally one model) from V2 and V1 shapes
+    removeOpencodeProvider(config, modelToRemove);
+
+    // Clean up containers left empty by the removal
+    if (config.provider && Object.keys(config.provider).length === 0) delete config.provider;
+    if (config.providers && Object.keys(config.providers).length === 0) delete config.providers;
 
     // Remove subagent configuration
     if (config.agent?.explorer?.model?.startsWith("9router/")) {
@@ -281,7 +350,7 @@ export async function DELETE(request) {
 
     return NextResponse.json({
       success: true,
-      message: modelToRemove ? `Model "${modelToRemove}" removed` : "9Router-Plinian settings removed from OpenCode",
+      message: modelToRemove ? `Model "${modelToRemove}" removed` : "9Router settings removed from OpenCode",
     });
   } catch (error) {
     console.log("Error resetting opencode settings:", error);
