@@ -257,31 +257,34 @@ export default function OpenCodeToolCard({ tool, isExpanded, onToggle, baseUrl, 
       }
     };
   });
-  return [{
-    filename: "~/.config/opencode/opencode.json",
-    content: JSON.stringify({
-      $schema: "https://opencode.ai/config.json",
-      providers: {
-        "9router": {
-          name: "9router",
-          canonical: "openai",
-          package: "@opencode/ai/providers/openai-compatible",
-          settings: {
-            baseURL: getEffectiveBaseUrl(),
-            apiKey: keyToUse
-          },
-          models: modelsObj
-        }
-      },
-      model: `9router/${activeModelToShow}`,
-      agent: {
-        explorer: {
-          description: "Fast explorer subagent for codebase exploration",
-          mode: "subagent",
-          model: `9router/${effectiveSubagentModel}`
-        }
+  const configJson = JSON.stringify({
+    $schema: "https://opencode.ai/config.json",
+    providers: {
+      "9router": {
+        name: "9router",
+        canonical: "openai",
+        package: "@opencode/ai/providers/openai-compatible",
+        settings: {
+          baseURL: getEffectiveBaseUrl(),
+          apiKey: keyToUse
+        },
+        models: modelsObj
       }
-    }, null, 2)
+    },
+    model: `9router/${activeModelToShow}`,
+    agent: {
+      explorer: {
+        description: "Fast explorer subagent for codebase exploration",
+        mode: "subagent",
+        model: `9router/${effectiveSubagentModel}`
+      }
+    }
+  }, null, 2);
+
+  return [{
+    filename: "~/.config/opencode/opencode.json (macOS/Linux) or %USERPROFILE%\\.config\\opencode\\opencode.json (Windows)",
+    downloadName: "opencode.json",
+    content: configJson
   }];
 }
 

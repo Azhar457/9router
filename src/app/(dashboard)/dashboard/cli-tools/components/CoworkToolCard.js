@@ -7,11 +7,10 @@ import BaseUrlSelect from "./BaseUrlSelect";
 import { rememberEndpoint } from "./cliEndpointPresets";
 import ApiKeySelect from "./ApiKeySelect";
 const ENDPOINT = "/api/cli-tools/cowork-settings";
-const stripV1 = url => (url || "").replace(/\/v1\/?$/, "");
-function ensureV1(url) {
-  const trimmed = (url || "").replace(/\/+$/, "");
-  if (!trimmed) return "";
-  return /\/v1$/.test(trimmed) ? trimmed : `${trimmed}/v1`;
+// Claude Desktop gateway base URL must NOT include /v1 (the app appends it).
+const stripV1 = url => (url || "").replace(/\/+$/, "").replace(/\/v1\/?$/i, "");
+function normalizeGatewayUrl(url) {
+  return stripV1(url);
 }
 export default function CoworkToolCard({
   tool,
