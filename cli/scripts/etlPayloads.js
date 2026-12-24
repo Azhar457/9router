@@ -1,22 +1,12 @@
 #!/usr/bin/env node
-// Optional ETL build (9ROUTER_BUNDLE_PAYLOADS=1): pack the jailbreak payload
-// collections into a single tar.gz + manifest for offline bundles. The default
-// build does NOT ship payloads; cli/hooks/etlPayloads.js fetches them from the
-// separate Azhar457/9router-payloads repo and verifies sha256 against its
-// manifest.json.
-//
-// This makes the npm tarball scanner-friendly: the 8.7k loose payload files
-// are replaced by one ~few-MB archive + a small JSON manifest. npm's
-// publish-time scan sees an opaque archive instead of thousands of
-// individual prompt files, which is the documented mitigation for
-// dual-use content that ships large prompt collections.
+// Optional offline-bundle ETL builder (9ROUTER_BUNDLE_PAYLOADS=1): pack the
+// jailbreak payload collections into a single tar.gz + manifest for
+// self-contained bundles. The default build does NOT ship payloads;
+// cli/hooks/etlPayloads.js fetches them from the separate
+// Azhar457/9router-payloads repo and verifies sha256 against manifest.json.
 //
 // Usage (from cli/):
-//   node scripts/etlPayloads.js pack    -> writes payloads.tar.gz + payloads.manifest.json into the build output dir
-//   node scripts/etlPayloads.js extract -> extracts a local payloads.tar.gz to a target dir (used by postinstall)
-//
-// Fail-open: any error exits 0 with a warning, matching the postinstall
-// contract.
+//   node scripts/etlPayloads.js pack -> writes payloads.tar.gz + payloads.manifest.json into the build output dir
 
 const fs = require("fs");
 const path = require("path");

@@ -14,12 +14,12 @@
 
 import { describe, it, expect } from "vitest";
 import fs from "fs";
-import path from "path";
+import { fileURLToPath } from "url";
 
 // ── #4202 Registry checks ────────────────────────────────────────────────────
 
 const codexSrc = fs.readFileSync(
-  path.resolve("../open-sse/providers/registry/codex.js"),
+  fileURLToPath(new URL("../../open-sse/providers/registry/codex.js", import.meta.url)),
   "utf-8"
 );
 

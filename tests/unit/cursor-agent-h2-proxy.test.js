@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { execFileSync } from "child_process";
+import { execFileSync, spawnSync } from "child_process";
 import { mkdtempSync, readFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
@@ -9,13 +9,15 @@ import http2 from "http2";
 
 import { CursorExecutor } from "../../open-sse/executors/cursor.js";
 
+const hasOpenssl = spawnSync("openssl", ["version"], { stdio: "ignore" }).status === 0;
+
 function listen(server) {
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => resolve(server.address().port));
   });
 }
 
-describe("Cursor AgentService HTTP/2 through an HTTP proxy", () => {
+describe.skipIf(!hasOpenssl)("Cursor AgentService HTTP/2 through an HTTP proxy", () => {
   let dir;
   let key;
   let cert;
@@ -71,8 +73,8 @@ describe("Cursor AgentService HTTP/2 through an HTTP proxy", () => {
   });
 
   afterAll(async () => {
-    await new Promise((resolve) => proxy.close(resolve));
-    await new Promise((resolve) => origin.close(resolve));
+    if (proxy) await new Promise((resolve) => proxy.close(resolve));
+    if (origin) await new Promise((resolve) => origin.close(resolve));
   });
 
   it("tunnels the h2 request and returns the origin status", async () => {

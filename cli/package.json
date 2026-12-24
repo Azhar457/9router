@@ -1,6 +1,6 @@
 {
   "name": "9router-plinian",
-  "version": "0.6.906",
+  "version": "0.6.907",
   "description": "9Router-Plinian CLI - Start and manage 9Router-Plinian server (based on 9Router 0.5.112)",
   "bin": {
     "9router-plinian": "cli.js"
@@ -20,7 +20,7 @@
     "build:tray-arm64": "node scripts/buildTrayArm64.js",
     "pack:cli": "npm run build && npm pack --pack-destination ..",
     "publish:cli": "npm run build && npm stage publish",
-    "publish:direct": "npm run build && npm publish",
+    "publish:direct": "npm publish",
     "pack:slim": "node scripts/slimPack.js",
     "postinstall": "node hooks/postinstall.js",
     "prepublishOnly": "npm run build"

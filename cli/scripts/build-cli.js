@@ -336,6 +336,16 @@ function buildCliPackage() {
   assertRequiredApiArtifacts(cliAppDir);
   console.log("✅ Copied complete server artifacts\n");
 
+  // .next-cli-build + .build-home are multi-hundred-MB intermediates; every
+  // required artifact is already copied into cli/app. Drop them before the
+  // remaining steps so a successful build doesn't leave GBs behind.
+  if (process.env["9ROUTER_KEEP_BUILD_TMP"] !== "1") {
+    for (const dir of [buildDistDir, buildHomeDir]) {
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+    }
+    console.log("🧹 Removed temporary Next build dirs\n");
+  }
+
   // Step 7: Copy MITM server files (not bundled by Next.js standalone)
   console.log("7️⃣  Copying MITM server files...");
   const mitmSrc = path.join(appDir, "src", "mitm");

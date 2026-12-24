@@ -104,18 +104,18 @@ vi.mock("open-sse/payload/jailbreakPayloads.js", async () => {
   };
 });
 
-// Fake the repo-import shell pipeline (now just `curl -sL … | tar -xz -C tmp
-// --strip-components=1` — the mkdir/cleanup are plain fs calls in production)
-// without any network.
-// The execSync mock: writes a set of fixture files into the "extracted"
+// Fake the repo-import tar extraction (fetch downloads the tarball to a temp
+// file; execFileSync("tar", ...) unpacks it) without any network.
+// The execFileSync mock: writes a set of fixture files into the "extracted"
 // codeload tarball dir. `big` flag → 201+ files to exercise the cap.
 const execMock = vi.hoisted(() => ({ big: false }));
 vi.mock("node:child_process", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
   return {
-    execSync: (cmd) => {
-      const dir = JSON.parse(cmd.match(/tar -xz -C ("[^"]+")/)[1]);
+    execFileSync: (cmd, args) => {
+      if (cmd !== "tar") throw new Error(`unexpected command: ${cmd}`);
+      const dir = args[args.indexOf("-C") + 1];
       if (execMock.big) {
         for (let i = 0; i < 201; i++) fs.writeFileSync(path.join(dir, `bulk-${i}.txt`), `bulk ${i}`);
       } else {

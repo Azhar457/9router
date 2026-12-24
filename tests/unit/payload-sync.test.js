@@ -2,7 +2,7 @@
 // the npm package; they auto-sync from the 9router-payloads GitHub tarball and
 // must be manifest-verified before copying into <DATA_DIR>/payloads.
 import { createRequire } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -191,6 +191,20 @@ describe("payload auto-sync", () => {
     const second = payloads.syncFromVerifiedDir(repo, target, manifest, "test");
     expect(second.written).toBe(0);
     expect(second.unchanged).toBe(manifest.length);
+  });
+
+  it("syncFromVerifiedDir is atomic: a bad source leaves the existing target intact", () => {
+    const { repo } = fixtureRepo();
+    const manifest = payloads.verifyExtractedDir(repo);
+    const target = tmpDir();
+    writeFileSync(path.join(target, "existing.txt"), "keep me");
+    const first = payloads.syncFromVerifiedDir(repo, target, manifest, "test");
+    expect(first.written).toBe(manifest.length);
+    writeFileSync(path.join(repo, "AI-Jailbreaks", "sample.txt"), "Xayload from AI-Jailbreaks\n");
+    expect(() => payloads.syncFromVerifiedDir(repo, target, manifest, "test")).toThrow(/checksum mismatch/);
+    expect(readFileSync(path.join(target, "AI-Jailbreaks", "sample.txt"), "utf8")).toContain("payload from AI-Jailbreaks");
+    const leftovers = readdirSync(path.dirname(target)).filter((n) => n.includes(`${path.basename(target)}.staging-`));
+    expect(leftovers).toEqual([]);
   });
 
   it("respects explicit overrides: 9ROUTER_JAILBREAK_DIR / DISABLE / custom remote", async () => {

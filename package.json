@@ -1,6 +1,6 @@
 {
   "name": "9router-app",
-  "version": "0.6.906",
+  "version": "0.6.907",
   "description": "9Router-Plinian web dashboard (based on 9Router 0.5.112)",
   "private": true,
   "engines": {
@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "next dev --port 20127",
     "payloads:sync": "node scripts/etl-payloads.mjs",
+    "release": "node scripts/release.mjs",
     "dev:webpack": "next dev --webpack --port 20127",
     "build": "next build --webpack",
     "prebuild": "python3 scripts/subset-icons.py || echo '[subset-icons] skipped (python3 unavailable)'",
@@ -19,6 +20,7 @@
     "dev:bun": "bun --bun next dev --webpack --port 20127",
     "build:bun": "bun --bun next build --webpack",
     "start:bun": "bun ./.next/standalone/custom-server.js",
+    "test": "npm --prefix tests test",
     "cli:pack": "npm --prefix cli run pack:cli",
     "cli:publish": "npm --prefix cli run publish:direct",
     "lint:css": "stylelint \"src/**/*.css\""

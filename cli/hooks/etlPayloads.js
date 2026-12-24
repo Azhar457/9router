@@ -134,9 +134,10 @@ function verifyExtractedDir(dir) {
   return manifest;
 }
 
-function pruneDir(root, wantedRel) {
-  let pruned = 0;
+// Count existing files that are not part of the next manifest (for stats).
+function countExtraFiles(root, wantedRel) {
   const keep = new Set([...wantedRel, MANIFEST, MARKER, SOURCE_META, LEGACY_META]);
+  let extra = 0;
   const walk = (dir) => {
     let entries;
     try {
@@ -145,72 +146,90 @@ function pruneDir(root, wantedRel) {
       return;
     }
     for (const entry of entries) {
-      const abs = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(abs);
-        try {
-          if (fs.readdirSync(abs).length === 0) fs.rmdirSync(abs);
-        } catch {
-          /* best effort */
-        }
-      } else {
-        const rel = path.relative(root, abs).split(path.sep).join("/");
-        if (!keep.has(rel)) {
-          try {
-            fs.rmSync(abs, { force: true });
-            pruned++;
-          } catch {
-            /* best effort */
-          }
-        }
+      if (entry.isDirectory()) walk(path.join(dir, entry.name));
+      else {
+        const rel = path.relative(root, path.join(dir, entry.name)).split(path.sep).join("/");
+        if (!keep.has(rel)) extra++;
       }
     }
   };
   walk(root);
-  return pruned;
+  return extra;
 }
 
-// Copy manifest-listed files into payloadDir; only rewrite files whose
-// sha256 differs. Returns stats.
+// Build a complete next payload dir beside payloadDir, then swap it in. A
+// failed copy/checksum leaves the previous payload dir untouched (no partial
+// in-place mix). Only rewrites files whose sha256 differs in the stats.
 function syncFromVerifiedDir(srcDir, payloadDir, manifest, source) {
-  fs.mkdirSync(payloadDir, { recursive: true });
+  const parent = path.dirname(payloadDir);
+  fs.mkdirSync(parent, { recursive: true });
+  const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const base = path.basename(payloadDir);
+  const staging = path.join(parent, `.${base}.staging-${suffix}`);
+  const backup = path.join(parent, `.${base}.backup-${suffix}`);
   const wanted = new Set(manifest.map((e) => e.path.replace(/\\/g, "/")));
   let written = 0;
   let unchanged = 0;
-  for (const entry of manifest) {
-    const rel = entry.path.replace(/\\/g, "/");
-    const src = relToAbs(srcDir, rel);
-    const dst = relToAbs(payloadDir, rel);
-    let same = false;
+  let pruned = 0;
+  try {
+    fs.mkdirSync(staging, { recursive: true });
+    for (const entry of manifest) {
+      const rel = entry.path.replace(/\\/g, "/");
+      const srcBuf = fs.readFileSync(relToAbs(srcDir, rel));
+      if (Number.isFinite(entry.bytes) && srcBuf.length !== entry.bytes) {
+        throw new Error(`size mismatch: ${rel}`);
+      }
+      if (sha256(srcBuf) !== entry.sha256.toLowerCase()) {
+        throw new Error(`checksum mismatch: ${rel}`);
+      }
+      let same = false;
+      try {
+        same = sha256(fs.readFileSync(relToAbs(payloadDir, rel))) === entry.sha256.toLowerCase();
+      } catch {
+        same = false;
+      }
+      if (same) unchanged++;
+      else written++;
+      const dst = relToAbs(staging, rel);
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.writeFileSync(dst, srcBuf);
+    }
+    pruned = countExtraFiles(payloadDir, wanted);
+    // Mirror the manifest + write sync metadata + resolution marker.
+    fs.copyFileSync(path.join(srcDir, MANIFEST), path.join(staging, MANIFEST));
+    const manifestSha = sha256(fs.readFileSync(path.join(staging, MANIFEST)));
+    fs.writeFileSync(
+      path.join(staging, SOURCE_META),
+      JSON.stringify({
+        source,
+        manifestSha,
+        files: manifest.length,
+        syncedAt: new Date().toISOString(),
+      }),
+    );
+    // Marker points at the final (post-rename) dir, not the staging path.
+    fs.writeFileSync(path.join(staging, MARKER), payloadDir + "\n");
+
+    const hadExisting = fs.existsSync(payloadDir);
+    if (hadExisting) {
+      fs.rmSync(backup, { recursive: true, force: true });
+      fs.renameSync(payloadDir, backup);
+    }
     try {
-      same = fs.existsSync(dst) && sha256(fs.readFileSync(dst)) === entry.sha256.toLowerCase();
-    } catch {
-      same = false;
+      fs.renameSync(staging, payloadDir);
+    } catch (e) {
+      if (hadExisting && !fs.existsSync(payloadDir) && fs.existsSync(backup)) {
+        try { fs.renameSync(backup, payloadDir); } catch { /* best effort restore */ }
+      }
+      throw e;
     }
-    if (same) {
-      unchanged++;
-      continue;
+    if (hadExisting) {
+      try { fs.rmSync(backup, { recursive: true, force: true }); } catch { /* best effort */ }
     }
-    fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.copyFileSync(src, dst);
-    written++;
+  } catch (e) {
+    try { fs.rmSync(staging, { recursive: true, force: true }); } catch { /* best effort */ }
+    throw e;
   }
-  const pruned = pruneDir(payloadDir, wanted);
-  // Mirror the manifest + write sync metadata + resolution marker.
-  fs.copyFileSync(path.join(srcDir, MANIFEST), path.join(payloadDir, MANIFEST));
-  const manifestSha = sha256(fs.readFileSync(path.join(payloadDir, MANIFEST)));
-  fs.writeFileSync(
-    path.join(payloadDir, SOURCE_META),
-    JSON.stringify({
-      source,
-      manifestSha,
-      files: manifest.length,
-      syncedAt: new Date().toISOString(),
-    }),
-  );
-  // Drop the legacy extract metadata once the manifest-backed sync succeeds.
-  try { fs.rmSync(path.join(payloadDir, LEGACY_META), { force: true }); } catch { /* best effort */ }
-  ensureMarker(payloadDir);
   return { total: manifest.length, written, unchanged, pruned, target: payloadDir };
 }
 

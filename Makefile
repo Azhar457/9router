@@ -49,7 +49,7 @@ help:
 build:
 	npm run build
 
-pack: build
+pack:
 	npm run cli:pack
 
 install: pack

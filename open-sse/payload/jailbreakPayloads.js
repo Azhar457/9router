@@ -10,11 +10,10 @@
 //
 // Resolution rules (checked in order, first hit wins):
 //   1. 9ROUTER_JAILBREAK_DIR env var → use that dir directly
-//   2. In-repo copy: <repo>/AI-Jailbreaks + <repo>/BlackFriday-GPTs-Prompts
-//      (shipped with the GitHub repo + npm tarball so f:* variants resolve
-//      out-of-the-box for everyone)
-//   3. Sibling dir: <repo>/../AI-Jailbreaks etc. (local dev layout where the
-//      collections live next to 9router/)
+//   2. <dataDir>/payloads when marked by .9router-jailbreak-dir (installed by
+//      the CLI's verified auto-sync / legacy extraction)
+//   3. walk up from this module to find an in-repo AI-Jailbreaks/ tree
+//   4. sibling 9router-payloads checkout (local dev layout)
 //   9ROUTER_JAILBREAK_DISABLE=1 → register nothing, registry stays empty
 
 
@@ -49,18 +48,16 @@ function resolveThisDir() {
   return process.cwd();
 }
 const THIS_DIR = resolveThisDir();
-// open-sse/rtk → open-sse → 9router → special
+// open-sse/payload → open-sse → 9router → special
 const REPO_ROOT = join(THIS_DIR, "..", "..");
-// In-repo copy takes priority; fall back to the sibling dir (local dev).
-// 9ROUTER_JAILBREAK_DIR overrides both. When bundled (Next.js standalone),
-// import.meta.url points at the bundled chunk, so we walk up to find the
-// directory that actually contains AI-Jailbreaks/.
+// The env override and the data-dir marker win over in-repo discovery. When
+// bundled (Next.js standalone), import.meta.url points at the bundled chunk,
+// so we walk up to find the directory that actually contains AI-Jailbreaks/.
 function resolveBaseDir() {
   if (process.env["9ROUTER_JAILBREAK_DIR"]) return process.env["9ROUTER_JAILBREAK_DIR"];
-  // ETL extraction target: postinstall unpacks the shipped archive into
-  // <dataDir>/payloads/, which contains AI-Jailbreaks/ + BlackFriday-GPTs-Prompts/.
-  // Prefer it over the in-bundle copy so payloads live outside the npm-owned
-  // node_modules (Windows EBUSY-free updates + no tarball bloat).
+  // CLI auto-sync / legacy postinstall target: <dataDir>/payloads holds the
+  // verified collections and marker. Prefer it over in-bundle/dev copies so
+  // payloads live outside the npm-owned node_modules and updates are clean.
   try {
     const dataDir =
       process.env["DATA_DIR"] ||

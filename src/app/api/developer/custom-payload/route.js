@@ -13,7 +13,7 @@
 // DELETE ?id=        → delete by id
 // DELETE {ids:[..]}  → batch delete (dashboard checkbox multi-select)
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -118,13 +118,23 @@ export async function POST(request) {
       const selected = Array.isArray(body?.files) ? new Set(body.files.map(String)) : null;
       try {
         mkdirSync(tmp, { recursive: true });
-        execSync(`curl -sL ${JSON.stringify(`https://codeload.github.com/${repoSlug}/tar.gz/refs/heads/main`)} | tar -xz -C ${JSON.stringify(tmp)} --strip-components=1`, { stdio: "pipe" });
+        const tarUrl = `https://codeload.github.com/${repoSlug}/tar.gz/refs/heads/main`;
+        const tarRes = await fetch(tarUrl, {
+          headers: { "User-Agent": "9router-custom-payload" },
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!tarRes.ok) throw new Error(`GitHub download failed (${tarRes.status})`);
+        const tarBuf = Buffer.from(await tarRes.arrayBuffer());
+        if (!tarBuf.length) throw new Error("Empty repository tarball");
+        const tarPath = join(tmp, "repo.tar.gz");
+        writeFileSync(tarPath, tarBuf);
+        execFileSync("tar", ["-xzf", tarPath, "-C", tmp, "--strip-components=1"], { stdio: "pipe", timeout: 15000 });
         // Walk full depth; collect candidates without reading file content (stat only).
         const walk = (d, base = "") => {
           const out = [];
           for (const e of readdirSync(d, { withFileTypes: true })) {
             if (e.isDirectory()) out.push(...walk(join(d, e.name), base + e.name + "/"));
-            else if (/\.(md|txt)$/i.test(e.name) && !/^readme|license|^.#$/i.test(e.name)) {
+            else if (e.isFile() && /\.(md|txt)$/i.test(e.name) && !/^readme|license|^.#$/i.test(e.name)) {
               out.push({ base, name: e.name, src: join(d, e.name) });
             }
           }
