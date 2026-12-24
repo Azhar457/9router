@@ -360,7 +360,7 @@ Security-relevant env (full contract in `.env.example`): `JWT_SECRET`, `INITIAL_
 
 ## 📖 Documentation
 
-- **This fork:** [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) · [`CHANGELOG.md`](./CHANGELOG.md) · issues in this repo
+- **This fork:** [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) · [`CHANGELOG.md`](./CHANGELOG.md) · [`VERSIONING.md`](./VERSIONING.md) · issues in this repo
 - **Upstream project:** [github.com/decolua/9router](https://github.com/decolua/9router) — original docs, video tutorials, and the full translated README set (`i18n/README.*.md`)
 
 ---

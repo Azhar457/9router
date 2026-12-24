@@ -49,8 +49,10 @@ make 9router-plinian     # build + pack + install; then relaunch the tray
 
 **Identity & versioning.** The fork's identity is the package/binary name
 (`9router-plinian`) plus branding. Keep the `version` field in both
-`package.json` and `cli/package.json` exactly equal. Bump it for every release:
-the updater compares versions against the latest GitHub Release, and release
+`package.json` and `cli/package.json` exactly equal. Versions are bumped only
+when cutting a release (patch fixes are batched; minor releases wait for a
+feature set) — see [`VERSIONING.md`](./VERSIONING.md) for the full policy. The
+updater compares versions against the latest GitHub Release, and release
 tags/tarballs are expected to be unique per version.
 
 ## Route A — prebuilt release tarball (users)
@@ -159,8 +161,12 @@ because the fork does not modify those files.
 
 ## Releasing a new build (maintainer)
 
+Follow [`VERSIONING.md`](./VERSIONING.md) to decide MAJOR/MINOR/PATCH and the
+batching rules (patch fixes are grouped; docs/tests/refactors do not trigger a
+release alone). Release steps:
+
 ```bash
-# 1. bump version in BOTH package.json and cli/package.json
+# 1. choose the bump from VERSIONING.md and bump BOTH package.json + cli/package.json
 # 2. verify tests and clean docs, then commit + push
 # 3. build, verify the tarball, tag, and publish the GitHub Release
 npm test
