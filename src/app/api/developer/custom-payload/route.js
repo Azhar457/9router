@@ -33,8 +33,18 @@ export const dynamic = "force-dynamic";
 const MAX_FILE = 512 * 1024;
 const MAX_FILES = 200;
 const ALLOWED_HOSTS = new Set([
-  "github.com", "raw.githubusercontent.com", "codeload.github.com", "gist.githubusercontent.com",
+  "github.com", "www.github.com", "raw.githubusercontent.com", "codeload.github.com", "gist.githubusercontent.com",
 ]);
+
+// Users often paste "github.com/owner/repo" (no scheme) or a /tree/main URL.
+// Normalize to an https URL; repo imports below reduce it to owner/repo.
+function normalizeImportUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return s;
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s)
+    ? s
+    : `https://${s.replace(/^\/+/, "")}`;
+}
 
 function ids() { return getCustomPayloads(); }
 
@@ -87,7 +97,7 @@ export async function POST(request) {
   // GitHub URL: scan/preview (tree+checkbox map), selective import, or legacy full import.
   if (body?.url && !body?.text) {
     let u;
-    try { u = new URL(String(body.url)); } catch {
+    try { u = new URL(normalizeImportUrl(body.url)); } catch {
       return Response.json({ error: "Invalid URL" }, { status: 400 });
     }
     if (u.protocol !== "https:" || !ALLOWED_HOSTS.has(u.hostname)) {
@@ -95,12 +105,20 @@ export async function POST(request) {
     }
     const isRepo = /github\.com$/.test(u.hostname) && !/\/(raw|gist)/.test(u.pathname);
     if (isRepo) {
+      // Only owner/repo matters: accept /tree/<branch>, trailing slash, .git.
+      const segs = u.pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+      const owner = segs[0] || "";
+      const repo = (segs[1] || "").replace(/\.git$/i, "");
+      if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) {
+        return Response.json({ error: "Invalid GitHub repository URL (expected github.com/owner/repo)" }, { status: 400 });
+      }
+      const repoSlug = `${owner}/${repo}`;
       const tmp = join(tmpdir(), `9r-custom-${Date.now()}`);
       const preview = !!body?.preview;
       const selected = Array.isArray(body?.files) ? new Set(body.files.map(String)) : null;
       try {
         mkdirSync(tmp, { recursive: true });
-        execSync(`curl -sL ${JSON.stringify(`https://codeload.github.com${u.pathname}/tar.gz/refs/heads/main`)} | tar -xz -C ${JSON.stringify(tmp)} --strip-components=1`, { stdio: "pipe" });
+        execSync(`curl -sL ${JSON.stringify(`https://codeload.github.com/${repoSlug}/tar.gz/refs/heads/main`)} | tar -xz -C ${JSON.stringify(tmp)} --strip-components=1`, { stdio: "pipe" });
         // Walk full depth; collect candidates without reading file content (stat only).
         const walk = (d, base = "") => {
           const out = [];
@@ -125,7 +143,7 @@ export async function POST(request) {
         if (preview) {
           return Response.json({
             preview: true,
-            repo: u.pathname.replace(/^\/+/, ""),
+            repo: repoSlug,
             total: candidates.length,
             files: candidates.map(({ rel, bytes, depth }) => ({
               rel, bytes, depth,

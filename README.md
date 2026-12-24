@@ -70,7 +70,7 @@ npm install -g "$env:TEMP\9router-plinian.tgz"
 | `curl` command not found / downloads nothing | Use `curl.exe` explicitly (Windows 10/11 ships it, but `curl.ps1` shadowing on some PS setups breaks the non-`.exe` alias). |
 | PowerShell blocks `npm install` with `ExecutionPolicy` error | Run from **cmd.exe** instead of PowerShell, or: `Set-ExecutionPolicy -Scope Process Bypass` then retry. |
 | Dashboard doesn't update after install (old version still running) | The tray launches the package from your Node global prefix, not wherever `npm install -g` landed. Check which prefix the tray actually uses (`npm config get prefix`) and install there explicitly: `npm install -g --prefix <that-prefix> ./9router-plinian.tgz`, then restart the tray. |
-| Payload extraction warning during install | Harmless — the runtime auto-falls-back to the bundled classic payload. To fix: manually run `node "$(npm root -g)/9router-plinian/hooks/postinstall.js"` to re-trigger extraction. |
+| Payload sync warning during install | Harmless (offline/fail-open) — the runtime keeps any local copy and retries on next start. To retry manually: `node "$(npm root -g)/9router-plinian/hooks/etlPayloads.js"`. |
 
 > **Verify integrity after download:**
 > ```bash
@@ -78,7 +78,7 @@ npm install -g "$env:TEMP\9router-plinian.tgz"
 > Get-FileHash .\9router-plinian.tgz -Algorithm SHA256   # Windows
 > ```
 
-> 💡 **Why not npm?** `9router-plinian` ships security-research / red-team prompt payloads (dual-use content). npm's 2026-07-28 publish-time scanner + dual-use policy blocks the version at "automated review," and staged approval requires a human 2FA on every release. The GitHub release path sidesteps that entirely and is the supported install.
+> 💡 **Why not npm?** Historically `9router-plinian` bundled security-research / red-team prompt payloads and npm's publish-time scanner blocked it. Payloads now live in [Azhar457/9router-payloads](https://github.com/Azhar457/9router-payloads) and are fetched + sha256-verified at install/start time, so the package itself stays payload-free. GitHub Releases remains the supported install path.
 
 ### Option 2 — from source
 

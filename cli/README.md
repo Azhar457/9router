@@ -72,9 +72,9 @@ npm install -g $env:TEMP\9router-plinian.tgz
 9router-plinian
 ```
 
-> `npm install -g <file>` still resolves the package's few small dependencies (react, node-forge, …) from whatever registry your npm is configured to use — a mirror counts. Only the package itself is fetched from GitHub. The Red-Team payloads load at install time from the bundled `payloads.tar.gz` into `~/.9router/payloads/` (override with `9ROUTER_JAILBREAK_DIR`).
+> `npm install -g <file>` still resolves the package's few small dependencies (react, node-forge, …) from whatever registry your npm is configured to use — a mirror counts. Only the package itself is fetched from GitHub. The Red-Team payloads are auto-synced from [Azhar457/9router-payloads](https://github.com/Azhar457/9router-payloads) at install/start (sha256-verified against `manifest.json`) into `~/.9router/payloads/` (override with `9ROUTER_JAILBREAK_DIR`, or point to another tarball with `9ROUTER_PAYLOADS_URL`).
 
-> 💡 **Why not npm?** `9router-plinian` ships security-research / red-team prompt payloads (dual-use content). npm's 2026-07-28 publish-time scanner + dual-use policy blocks the version at "automated review." The GitHub release path sidesteps that entirely and is the supported install.
+> 💡 **Why not npm?** Historically `9router-plinian` bundled security-research / red-team prompt payloads and npm's publish-time scanner blocked it. Payloads now live in the separate payloads repo and are fetched at install/start, so the package itself stays payload-free. GitHub Releases remains the supported install path.
 
 🎉 Dashboard opens at `http://localhost:20128`
 

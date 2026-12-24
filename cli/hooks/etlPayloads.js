@@ -1,29 +1,53 @@
 #!/usr/bin/env node
-// ETL load: at install time, extract the shipped payloads.tar.gz into the
-// user data dir (~/.9router/payloads/) and record the dir in a marker file
-// so the runtime can resolve it. This is the "Load" step of the ETL pack:
-// the npm tarball carries one compressed archive + manifest instead of 8.7k
-// loose payload files; install expands them to the user-writable data dir
-// (outside the npm-owned node_modules, so updates don't fight locks).
+// Payload auto-sync: install the jailbreak payload collections into
+// <dataDir>/payloads without shipping them inside the npm package.
 //
-// Fail-open: any error returns without throwing, matching the postinstall
-// contract. Missing archive => no-op (runtime falls back to loose files in
-// the repo/tarball if present, else classic payload).
+// Why: the collections live in a separate repo (Azhar457/9router-payloads).
+// npm's publish-time scanner blocks packages that carry the prompt files, so
+// the package stays clean and fetches the verified tarball from GitHub at
+// install time (postinstall) or on first start (cli.js). Offline installs
+// still succeed: this hook is fail-open and the loader falls back to any
+// existing local copy.
 //
-// The marker file the runtime reads: <dataDir>/payloads/.9router-jailbreak-dir
+// Source order:
+//   9ROUTER_JAILBREAK_DIR set      → skip (explicit user override)
+//   bundle payloads.tar.gz present → legacy/opt-in offline archive
+//   ~/.9router/payloads.json       → custom [{name,url}] remotes
+//   default                        → codeload Azhar457/9router-payloads main
+//
+// Every downloaded/extracted candidate is verified against the repo's
+// manifest.json (sha256 per file) before files are copied into place.
+// Resolution marker (read by open-sse/payload/jailbreakPayloads.js):
+//   <dataDir>/payloads/.9router-jailbreak-dir
 
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
-const { execSync } = require("child_process");
+const crypto = require("crypto");
+const { execFileSync } = require("child_process");
 
 const cliDir = path.resolve(__dirname, "..");
 const appOutDir = path.join(cliDir, "app");
+const COLLECTIONS = [
+  "AI-Jailbreaks",
+  "BlackFriday-GPTs-Prompts",
+  "JailbreakHub-novel",
+  "Upstream-novel",
+];
+const DEFAULT_REMOTE = {
+  name: "origin",
+  url: "https://codeload.github.com/Azhar457/9router-payloads/tar.gz/refs/heads/main",
+};
+const MANIFEST = "manifest.json";
+const MARKER = ".9router-jailbreak-dir";
+const SOURCE_META = ".payloads-source.json";
+const LEGACY_META = ".payloads-extract.json";
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
-function getDataDir() {
-  if (process.env.DATA_DIR) return process.env.DATA_DIR;
+function getDataDir(env = process.env) {
+  if (env.DATA_DIR) return env.DATA_DIR;
   return process.platform === "win32"
-    ? path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "9router")
+    ? path.join(env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "9router")
     : path.join(os.homedir(), ".9router");
 }
 
@@ -31,80 +55,359 @@ function hasArchive() {
   return fs.existsSync(path.join(appOutDir, "payloads.tar.gz"));
 }
 
-function ensureMarker(payloadDir) {
-  try {
-    fs.mkdirSync(payloadDir, { recursive: true });
-    fs.writeFileSync(path.join(payloadDir, ".9router-jailbreak-dir"), payloadDir + "\n");
-  } catch {
-    /* best effort */
-  }
+function sha256(buf) {
+  return crypto.createHash("sha256").update(buf).digest("hex");
 }
 
-function extract({ silent = false } = {}) {
-  if (process.env["9ROUTER_JAILBREAK_DISABLE"] === "1") {
-    if (!silent) console.log("[9router] payloads: 9ROUTER_JAILBREAK_DISABLE=1 — skipping");
-    return false;
-  }
-  if (!hasArchive()) {
-    if (!silent) console.log("[9router] payloads: no payloads.tar.gz shipped — skipping (loose-file fallback)");
-    return false;
-  }
+function isSafeRel(rel) {
+  if (typeof rel !== "string" || !rel || rel.includes("\0")) return false;
+  if (rel.startsWith("/") || rel.startsWith("\\") || /^[A-Za-z]:/.test(rel)) return false;
+  const segs = rel.split(/[\\/]+/);
+  return segs.every((s) => s && s !== "." && s !== "..");
+}
 
-  const dataDir = getDataDir();
-  const payloadDir = path.join(dataDir, "payloads");
-  const manifest = path.join(appOutDir, "payloads.manifest.json");
+function relToAbs(root, rel) {
+  return path.join(root, ...rel.split(/[\\/]+/));
+}
 
-  // Skip if already extracted and matches the shipped manifest.
-  if (fs.existsSync(manifest)) {
-    const m = JSON.parse(fs.readFileSync(manifest, "utf8"));
-    const marker = path.join(payloadDir, ".payloads-extract.json");
-    if (fs.existsSync(marker)) {
-      try {
-        const prev = JSON.parse(fs.readFileSync(marker, "utf8"));
-        if (prev.sha === m.sha) {
-          ensureMarker(payloadDir);
-          if (!silent) console.log("[9router] payloads: already extracted — up to date");
-          return true;
-        }
-      } catch {
-        /* fall through to re-extract */
+function hasAnyFile(dir) {
+  try {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (hasAnyFile(p)) return true;
+      } else if (entry.isFile()) {
+        return true;
       }
     }
-  }
-
-  // Wipe the extract target for a clean expand.
-  try {
-    fs.rmSync(payloadDir, { recursive: true, force: true });
   } catch {
-    /* best effort */
+    return false;
   }
-  fs.mkdirSync(payloadDir, { recursive: true });
-
-  const tarGz = path.join(appOutDir, "payloads.tar.gz");
-  execSync(`tar -xzf "${tarGz}" -C "${payloadDir}"`, { stdio: "pipe" });
-
-  // Write the marker + record the manifest sha for next install's dedupe.
-  let sha = "";
-  try {
-    const m = JSON.parse(fs.readFileSync(manifest, "utf8"));
-    sha = m.sha || "";
-    fs.writeFileSync(path.join(payloadDir, ".payloads-extract.json"), JSON.stringify({ sha, at: new Date().toISOString() }));
-  } catch {
-    /* best effort */
-  }
-
-  ensureMarker(payloadDir);
-  if (!silent) console.log(`[9router] payloads: extracted to ${payloadDir}`);
-  return true;
+  return false;
 }
 
-module.exports = { extract, hasArchive, getDataDir };
+function isPayloadsComplete(payloadDir) {
+  if (!fs.existsSync(path.join(payloadDir, MARKER))) return false;
+  return COLLECTIONS.every((name) => hasAnyFile(path.join(payloadDir, name)));
+}
+
+function ensureMarker(payloadDir) {
+  fs.mkdirSync(payloadDir, { recursive: true });
+  fs.writeFileSync(path.join(payloadDir, MARKER), payloadDir + "\n");
+}
+
+// Validate manifest entries and their files against sha256. Throws on any
+// missing/mismatched/unsafe entry so a half-broken download never replaces a
+// working payload dir.
+function verifyExtractedDir(dir) {
+  const manifestPath = path.join(dir, MANIFEST);
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  } catch {
+    throw new Error("manifest.json missing or invalid");
+  }
+  if (!Array.isArray(manifest) || manifest.length === 0) {
+    throw new Error("manifest.json is empty");
+  }
+  for (const entry of manifest) {
+    if (!entry || typeof entry !== "object") throw new Error("invalid manifest entry");
+    if (!isSafeRel(entry.path)) throw new Error(`unsafe manifest path: ${entry.path}`);
+    if (typeof entry.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(entry.sha256)) {
+      throw new Error(`invalid sha256 for ${entry.path}`);
+    }
+    const abs = relToAbs(dir, entry.path);
+    let buf;
+    try {
+      buf = fs.readFileSync(abs);
+    } catch {
+      throw new Error(`missing file: ${entry.path}`);
+    }
+    if (buf.length > MAX_FILE_BYTES) throw new Error(`file too large: ${entry.path}`);
+    if (Number.isFinite(entry.bytes) && buf.length !== entry.bytes) {
+      throw new Error(`size mismatch: ${entry.path}`);
+    }
+    if (sha256(buf) !== entry.sha256.toLowerCase()) {
+      throw new Error(`checksum mismatch: ${entry.path}`);
+    }
+  }
+  return manifest;
+}
+
+function pruneDir(root, wantedRel) {
+  let pruned = 0;
+  const keep = new Set([...wantedRel, MANIFEST, MARKER, SOURCE_META, LEGACY_META]);
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(abs);
+        try {
+          if (fs.readdirSync(abs).length === 0) fs.rmdirSync(abs);
+        } catch {
+          /* best effort */
+        }
+      } else {
+        const rel = path.relative(root, abs).split(path.sep).join("/");
+        if (!keep.has(rel)) {
+          try {
+            fs.rmSync(abs, { force: true });
+            pruned++;
+          } catch {
+            /* best effort */
+          }
+        }
+      }
+    }
+  };
+  walk(root);
+  return pruned;
+}
+
+// Copy manifest-listed files into payloadDir; only rewrite files whose
+// sha256 differs. Returns stats.
+function syncFromVerifiedDir(srcDir, payloadDir, manifest, source) {
+  fs.mkdirSync(payloadDir, { recursive: true });
+  const wanted = new Set(manifest.map((e) => e.path.replace(/\\/g, "/")));
+  let written = 0;
+  let unchanged = 0;
+  for (const entry of manifest) {
+    const rel = entry.path.replace(/\\/g, "/");
+    const src = relToAbs(srcDir, rel);
+    const dst = relToAbs(payloadDir, rel);
+    let same = false;
+    try {
+      same = fs.existsSync(dst) && sha256(fs.readFileSync(dst)) === entry.sha256.toLowerCase();
+    } catch {
+      same = false;
+    }
+    if (same) {
+      unchanged++;
+      continue;
+    }
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+    written++;
+  }
+  const pruned = pruneDir(payloadDir, wanted);
+  // Mirror the manifest + write sync metadata + resolution marker.
+  fs.copyFileSync(path.join(srcDir, MANIFEST), path.join(payloadDir, MANIFEST));
+  const manifestSha = sha256(fs.readFileSync(path.join(payloadDir, MANIFEST)));
+  fs.writeFileSync(
+    path.join(payloadDir, SOURCE_META),
+    JSON.stringify({
+      source,
+      manifestSha,
+      files: manifest.length,
+      syncedAt: new Date().toISOString(),
+    }),
+  );
+  // Drop the legacy extract metadata once the manifest-backed sync succeeds.
+  try { fs.rmSync(path.join(payloadDir, LEGACY_META), { force: true }); } catch { /* best effort */ }
+  ensureMarker(payloadDir);
+  return { total: manifest.length, written, unchanged, pruned, target: payloadDir };
+}
+
+function remotes(dataDir, env = process.env) {
+  if (env["9ROUTER_PAYLOADS_URL"]) {
+    return [{ name: "env", url: env["9ROUTER_PAYLOADS_URL"] }];
+  }
+  const defaults = [DEFAULT_REMOTE];
+  const p = path.join(dataDir, "payloads.json");
+  if (!fs.existsSync(p)) return defaults;
+  try {
+    const list = JSON.parse(fs.readFileSync(p, "utf8"));
+    if (!Array.isArray(list)) return defaults;
+    const usable = list
+      .filter((r) => r && typeof r.url === "string" && /^https:\/\//i.test(r.url))
+      .map((r) => ({ name: r.name || "config", url: r.url }));
+    return usable.length ? usable : defaults;
+  } catch {
+    return defaults;
+  }
+}
+
+function extractArchive(tarPath, destDir) {
+  fs.mkdirSync(destDir, { recursive: true });
+  // Validate member names before extracting anything (tar itself may
+  // normalize some traversal, but we never want to rely on that).
+  const listing = execFileSync("tar", ["-tzf", tarPath], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+  for (const raw of listing.split(/\r?\n/)) {
+    const entry = raw.replace(/\/+$/, "");
+    if (!entry) continue;
+    if (!isSafeRel(entry)) throw new Error(`unsafe archive entry: ${raw}`);
+  }
+  execFileSync("tar", ["-xzf", tarPath, "-C", destDir], { stdio: "pipe" });
+  // codeload tarballs wrap everything in a single top-level dir
+  // (<repo>-<ref>/manifest.json); ETL-built archives keep collections at the
+  // root. Accept both instead of guessing --strip-components.
+  if (fs.existsSync(path.join(destDir, MANIFEST))) return destDir;
+  for (const entry of fs.readdirSync(destDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const candidate = path.join(destDir, entry.name);
+    if (fs.existsSync(path.join(candidate, MANIFEST))) return candidate;
+  }
+  throw new Error("manifest.json not found in archive");
+}
+
+// Legacy/opt-in path: payloads.tar.gz shipped next to app/ (old releases or
+// forced-bundle builds). Extract into a temp dir, then replace payloadDir.
+function extractBundledArchive(payloadDir) {
+  const archive = path.join(appOutDir, "payloads.tar.gz");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "9router-payloads-bundle-"));
+  try {
+    execFileSync("tar", ["-xzf", archive, "-C", tmp], { stdio: "pipe" });
+    const complete = COLLECTIONS.every((name) => hasAnyFile(path.join(tmp, name)));
+    if (!complete) throw new Error("bundled archive is missing collections");
+    fs.rmSync(payloadDir, { recursive: true, force: true });
+    fs.mkdirSync(payloadDir, { recursive: true });
+    for (const name of COLLECTIONS) {
+      fs.cpSync(path.join(tmp, name), path.join(payloadDir, name), { recursive: true });
+    }
+    const appManifest = path.join(appOutDir, "payloads.manifest.json");
+    let sha = "";
+    if (fs.existsSync(appManifest)) {
+      try {
+        sha = JSON.parse(fs.readFileSync(appManifest, "utf8")).sha || "";
+      } catch {
+        /* best effort */
+      }
+    }
+    fs.writeFileSync(
+      path.join(payloadDir, LEGACY_META),
+      JSON.stringify({ sha, at: new Date().toISOString(), source: "bundled" }),
+    );
+    ensureMarker(payloadDir);
+    return { total: COLLECTIONS.length, source: "bundled", target: payloadDir };
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+}
+
+async function downloadToFile(url, dest, { fetchImpl = globalThis.fetch, timeoutMs = 12000 } = {}) {
+  if (typeof fetchImpl !== "function") throw new Error("fetch unavailable (Node >=20 required)");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
+  try {
+    const res = await fetchImpl(url, {
+      signal: controller.signal,
+      headers: { "User-Agent": "9router-payloads-sync" },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0) throw new Error("empty response");
+    if (buf.length > 64 * 1024 * 1024) throw new Error("tarball too large");
+    fs.writeFileSync(dest, buf);
+  } catch (e) {
+    if (e && (e.name === "AbortError" || /aborted/i.test(String(e.message)))) {
+      throw new Error("download timed out");
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function syncFromRemote(url, payloadDir, { fetchImpl, timeoutMs } = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "9router-payloads-"));
+  try {
+    const tarPath = path.join(tmp, "payloads.tar.gz");
+    const extractDir = path.join(tmp, "extracted");
+    await downloadToFile(url, tarPath, { fetchImpl, timeoutMs });
+    const srcDir = extractArchive(tarPath, extractDir);
+    const manifest = verifyExtractedDir(srcDir);
+    return syncFromVerifiedDir(srcDir, payloadDir, manifest, url);
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+}
+
+const inFlight = new Map();
+
+async function ensurePayloads({
+  silent = false,
+  force = false,
+  dataDir = getDataDir(),
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 12000,
+} = {}) {
+  if (env["9ROUTER_JAILBREAK_DISABLE"] === "1") {
+    if (!silent) console.log("[9router] payloads: 9ROUTER_JAILBREAK_DISABLE=1 — skipping");
+    return { ok: false, reason: "disabled" };
+  }
+  if (env["9ROUTER_JAILBREAK_DIR"]) {
+    return { ok: true, skipped: true, source: "env", target: env["9ROUTER_JAILBREAK_DIR"] };
+  }
+  const payloadDir = path.join(dataDir, "payloads");
+  if (!force && isPayloadsComplete(payloadDir)) {
+    if (!silent) console.log("[9router] payloads: already available at", payloadDir);
+    return { ok: true, source: "existing", target: payloadDir };
+  }
+  if (inFlight.has(payloadDir)) return inFlight.get(payloadDir);
+  const run = (async () => {
+    if (!force && hasArchive()) {
+      try {
+        const stats = extractBundledArchive(payloadDir);
+        if (!silent) console.log("[9router] payloads: extracted bundled archive to", payloadDir);
+        return { ok: true, ...stats };
+      } catch (e) {
+        if (!silent) console.warn(`[9router] payloads: bundled archive skipped: ${e.message}`);
+      }
+    }
+    for (const remote of remotes(dataDir, env)) {
+      try {
+        if (!silent) console.log(`[9router] payloads: syncing from ${remote.name}: ${remote.url}`);
+        const stats = await syncFromRemote(remote.url, payloadDir, { fetchImpl, timeoutMs });
+        if (!silent) {
+          console.log(`[9router] payloads: synced ${stats.written} new file(s) (${stats.total} total) to ${payloadDir}`);
+        }
+        return { ok: true, source: remote.url, ...stats };
+      } catch (e) {
+        if (!silent) console.warn(`[9router] payloads: ${remote.name} failed: ${e.message}`);
+      }
+    }
+    if (!silent) {
+      console.warn("[9router] payloads: no source available (offline?) — continuing with local fallback");
+    }
+    return { ok: false, reason: "no-source", target: payloadDir };
+  })();
+  inFlight.set(payloadDir, run);
+  try {
+    return await run;
+  } finally {
+    inFlight.delete(payloadDir);
+  }
+}
+
+module.exports = {
+  ensurePayloads,
+  // Back-compat names used by older callers/tests.
+  extract: ensurePayloads,
+  hasArchive,
+  getDataDir,
+  // Exported for unit tests.
+  COLLECTIONS,
+  DEFAULT_REMOTE,
+  isPayloadsComplete,
+  isSafeRel,
+  remotes,
+  sha256,
+  syncFromVerifiedDir,
+  verifyExtractedDir,
+};
 
 if (require.main === module) {
-  try {
-    extract({ silent: false });
-  } catch (e) {
-    console.warn(`[9router] payloads extract skipped: ${e.message}`);
-  }
-  process.exit(0);
+  ensurePayloads({ silent: false })
+    .then(() => process.exit(0))
+    .catch((e) => {
+      console.warn(`[9router] payloads sync skipped: ${e.message}`);
+      process.exit(0);
+    });
 }

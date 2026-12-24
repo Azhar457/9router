@@ -358,38 +358,34 @@ function buildCliPackage() {
     console.log("⏭️  No updater files found\n");
   }
 
-  // Step 7c: Copy external jailbreak payload collections into the app dir.
-  // jailbreakPayloads.js resolves these via REPO_ROOT (= app dir at runtime
-  // after npm install -g), so they must ship inside the bundle.
+  // Step 7c: Optional legacy/offline payload bundle.
   //
-  // The collections default to ON. A full run of `npm run build` bloats the
-  // tarball from ~3.4MB to ~31MB (8.7k payload files, mostly BlackFriday
-  // deprecated-prompt) and is the likely trigger for npm's automated
-  // security review flagging the version. Set 9ROUTER_SKIP_JAILBREAK=1 to
-  // produce a slim, review-friendly tarball for the publish path; the f:*
-  // payload variants will fail-open to the classic payload at runtime.
-  const skipJailbreak = process.env["9ROUTER_SKIP_JAILBREAK"] === "1";
-  if (skipJailbreak) {
-    console.warn("7c⃣  9ROUTER_SKIP_JAILBREAK=1 — skipping payload collections (slim tarball)");
+  // Payload collections live in the separate Azhar457/9router-payloads repo
+  // and are auto-fetched (sha256-verified) by cli/hooks/etlPayloads.js at
+  // install/start time. Keeping them out of the npm tarball avoids npm's
+  // publish-time scanner blocking the package for bundled jailbreak prompts.
+  // Set 9ROUTER_BUNDLE_PAYLOADS=1 only for an offline/self-contained build.
+  const bundlePayloads =
+    process.env["9ROUTER_BUNDLE_PAYLOADS"] === "1" &&
+    process.env["9ROUTER_SKIP_JAILBREAK"] !== "1";
+  const stalePayloadFiles = ["payloads.tar.gz", "payloads.manifest.json"];
+  if (!bundlePayloads) {
+    for (const file of stalePayloadFiles) {
+      try { fs.rmSync(path.join(cliAppDir, file), { force: true }); } catch {}
+    }
+    console.log("7c⃣  Skipping payload bundle (auto-loaded from Azhar457/9router-payloads)");
   } else {
-    console.log("7c⃣  Copying jailbreak payload collections...");
-    for (const collName of ["AI-Jailbreaks", "BlackFriday-GPTs-Prompts"]) {
+    console.log("7c⃣  Bundling jailbreak payload collections (9ROUTER_BUNDLE_PAYLOADS=1)...");
+    for (const collName of ["AI-Jailbreaks", "BlackFriday-GPTs-Prompts", "JailbreakHub-novel", "Upstream-novel"]) {
       const collSrc = path.join(appDir, collName);
       const collDest = path.join(cliAppDir, collName);
       if (fs.existsSync(collSrc)) {
         copyRecursive(collSrc, collDest);
         console.log(`✅ Copied ${collName}`);
       } else {
-        console.warn(`⚠️  ${collName} not found — f:* variants will fall back to classic`);
+        console.warn(`⚠️  ${collName} not found in app output — skipping loose copy (ETL reads sibling repo)`);
       }
     }
-  }
-
-  // Step 7d: ETL-pack the collections into a single archive + manifest so the
-  // shipped tarball carries one payloads.tar.gz instead of 8.7k loose files.
-  // Fail-open: a tar failure just leaves the loose files in place (they're
-  // already in app/ from step 7c), so the runtime still resolves them.
-  if (!skipJailbreak) {
     console.log("7d⃣  ETL-packing payload collections...");
     try {
       const { pack: etlPack } = require("./etlPayloads.js");

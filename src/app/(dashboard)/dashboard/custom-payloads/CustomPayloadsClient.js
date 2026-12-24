@@ -76,16 +76,25 @@ export default function CustomPayloadsClient() {
     return () => { cancelled = true; clearTimeout(t); };
   }, [refresh]);
 
+  // Accept URLs pasted without a scheme ("github.com/owner/repo") and
+  // /tree/<branch> links; repo scans only need owner/repo.
+  const normalizeImportUrl = (u) => {
+    const s = String(u || "").trim();
+    if (!s) return s;
+    return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s.replace(/^\/+/, "")}`;
+  };
+
   const isRepoUrl = (u) => {
     try {
-      const x = new URL(u);
-      return /github\.com$/.test(x.hostname) && !/\/(raw|gist)/.test(x.pathname);
+      const x = new URL(normalizeImportUrl(u));
+      const host = x.hostname.replace(/^www\./i, "");
+      return host === "github.com" && !/\/(raw|gist)/.test(x.pathname);
     } catch { return false; }
   };
 
   // Scan GitHub repo → map of .md/.txt files (full depth) with checkboxes/tree.
   const runScan = async () => {
-    const urlStr = importUrl.trim();
+    const urlStr = normalizeImportUrl(importUrl);
     if (!urlStr || scanning || importing) return;
     if (!isRepoUrl(urlStr)) { await runImportDirect(); return; }
     setScanning(true);
@@ -123,7 +132,7 @@ export default function CustomPayloadsClient() {
 
   // Import selected files from a scanned repo map.
   const runImportSelected = async () => {
-    const urlStr = importUrl.trim();
+    const urlStr = normalizeImportUrl(importUrl);
     if (!urlStr || !scan || importing) return;
     const files = Object.keys(scanPicked).filter((k) => scanPicked[k]);
     if (!files.length) { setMsg(translate("Select at least one file to import")); return; }
@@ -155,7 +164,7 @@ export default function CustomPayloadsClient() {
 
   // Raw file URL / legacy direct import.
   const runImportDirect = async () => {
-    const urlStr = importUrl.trim();
+    const urlStr = normalizeImportUrl(importUrl);
     if (!urlStr || importing) return;
     setImporting(true);
     setMsg(translate("Importing {url} …", { url: urlStr }));

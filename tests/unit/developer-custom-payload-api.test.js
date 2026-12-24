@@ -260,6 +260,19 @@ describe("POST — import URL", () => {
     expect(readdirSync(os.tmpdir()).filter((d) => /^9r-custom-\d+$/.test(d))).toEqual([]);
   });
 
+  it("repo URL tanpa skema / link /tree/<branch> → owner/repo saja", async () => {
+    const res = await route.POST(post({ url: "github.com/o/r/tree/main", preview: true }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.preview).toBe(true);
+    expect(body.repo).toBe("o/r");
+    expect(body.total).toBeGreaterThan(0);
+
+    const imported = await route.POST(post({ url: "https://www.github.com/o/r/" }));
+    expect(imported.status).toBe(200);
+    expect((await imported.json()).saved).toBe(5);
+  });
+
   it("repo URL > 200 file → cap 200, flag truncated + note", async () => {
     execMock.big = true;
     const res = await route.POST(post({ url: "https://github.com/o/r" }));

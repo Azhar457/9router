@@ -75,6 +75,7 @@ const {
 } = require("./src/cli/utils/launcherProcess");
 const { ensureSqliteRuntime, buildEnvWithRuntime } = require("./hooks/sqliteRuntime");
 const { ensureTrayRuntime } = require("./hooks/trayRuntime");
+const { ensurePayloads } = require("./hooks/etlPayloads");
 const args = process.argv.slice(2);
 
 // Subcommands (`9router xai video …`) run against an already-running gateway
@@ -630,10 +631,14 @@ async function stopPreviousInstance(appPort) {
   await killProcessOnPort(appPort);
 }
 
-// Show progress immediately; run update check in parallel (not on the critical path).
+// Show progress immediately; run update check + payload auto-sync in parallel
+// (not on the critical path). Payloads live in Azhar457/9router-payloads; when
+// absent (fresh install / --ignore-scripts) fetch the verified tarball from
+// GitHub before serving so f:* variants work without a manual import.
 const startupSpinner = createSpinner(`Starting ${APP_NAME} v${pkg.version}...`).start();
 const updatePromise = checkForUpdate();
-stopPreviousInstance(port).then(() => {
+const payloadPromise = ensurePayloads({ silent: true, timeoutMs: 6000 }).catch(() => {});
+Promise.all([stopPreviousInstance(port), payloadPromise]).then(() => {
   startupSpinner.stop();
   startServer(updatePromise);
 });

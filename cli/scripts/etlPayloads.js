@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// ETL build: pack the jailbreak payload collections into a single tar.gz +
-// manifest, shipped inside the npm tarball. The postinstall hook extracts
-// it into the data dir (~/.9router/payloads/) at install time, and the
-// runtime points 9ROUTER_JAILBREAK_DIR there (set by the postinstall, or
-// the user can override it manually).
+// Optional ETL build (9ROUTER_BUNDLE_PAYLOADS=1): pack the jailbreak payload
+// collections into a single tar.gz + manifest for offline bundles. The default
+// build does NOT ship payloads; cli/hooks/etlPayloads.js fetches them from the
+// separate Azhar457/9router-payloads repo and verifies sha256 against its
+// manifest.json.
 //
 // This makes the npm tarball scanner-friendly: the 8.7k loose payload files
 // are replaced by one ~few-MB archive + a small JSON manifest. npm's
@@ -27,7 +27,7 @@ const { createHash } = require("crypto");
 const cliDir = path.resolve(__dirname, "..");
 const appOutDir = path.join(cliDir, "app");
 const repoRoot = path.resolve(cliDir, "..");
-const COLLECTIONS = ["AI-Jailbreaks", "BlackFriday-GPTs-Prompts", "JailbreakHub-novel"];
+const COLLECTIONS = ["AI-Jailbreaks", "BlackFriday-GPTs-Prompts", "JailbreakHub-novel", "Upstream-novel"];
 // Collections can live at this repo root (in-repo fallback) or in the sibling
 // payloads repo (canonical home, Azhar457/9router-payloads). First match wins.
 const SIBLING_REPO = path.join(repoRoot, "..", "9router-payloads");

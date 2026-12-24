@@ -1,6 +1,6 @@
 {
   "name": "9router-plinian",
-  "version": "0.6.905",
+  "version": "0.6.906",
   "description": "9Router-Plinian CLI - Start and manage 9Router-Plinian server (based on 9Router 0.5.112)",
   "bin": {
     "9router-plinian": "cli.js"
@@ -11,8 +11,6 @@
     "hooks",
     "app",
     "DISCLOSURE",
-    "app/payloads.tar.gz",
-    "app/payloads.manifest.json",
     "README.md",
     "LICENSE"
   ],

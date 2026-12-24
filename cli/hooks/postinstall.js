@@ -9,27 +9,30 @@ if (process.env.npm_command === "exec") process.exit(0);
 
 const { ensureSqliteRuntime } = require("./sqliteRuntime");
 const { ensureTrayRuntime } = require("./trayRuntime");
+const { ensurePayloads } = require("./etlPayloads");
 
+(async () => {
+  // Payloads live in the separate Azhar457/9router-payloads repo. Fetch +
+  // verify them from GitHub when the package does not ship a bundled archive;
+  // fail-open so offline installs still complete (cli.js retries at startup).
+  try {
+    await ensurePayloads({ silent: false });
+  } catch (e) {
+    console.warn(`[9router] payload sync skipped: ${e.message}`);
+  }
 
-// ETL load: extract the shipped payload archive into the data dir so the
-// Red-Team Toolkit works out-of-the-box without bloating the tarball.
-const { extract: extractPayloads } = require("./etlPayloads");
-try {
-  extractPayloads({ silent: false });
-} catch (e) {
-  console.warn(`[9router] payload extraction skipped: ${e.message}`);
-}
-try {
-  ensureSqliteRuntime({ silent: false });
-  console.log("[9router] runtime SQLite deps ready");
-} catch (e) {
-  console.warn(`[9router] runtime warm-up skipped: ${e.message}`);
-}
+  try {
+    ensureSqliteRuntime({ silent: false });
+    console.log("[9router] runtime SQLite deps ready");
+  } catch (e) {
+    console.warn(`[9router] runtime warm-up skipped: ${e.message}`);
+  }
 
-try {
-  ensureTrayRuntime({ silent: false });
-} catch (e) {
-  console.warn(`[9router] tray runtime skipped: ${e.message}`);
-}
+  try {
+    ensureTrayRuntime({ silent: false });
+  } catch (e) {
+    console.warn(`[9router] tray runtime skipped: ${e.message}`);
+  }
 
-process.exit(0);
+  process.exit(0);
+})();
