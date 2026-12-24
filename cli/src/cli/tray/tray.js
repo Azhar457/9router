@@ -1,6 +1,7 @@
 const { exec, execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
+const { patchSystraySpawn } = require("./traySpawn");
 
 let trayInstance = null;
 let isWinTray = false;
@@ -269,7 +270,13 @@ function initUnixTray(options) {
       items
     };
 
-    trayInstance = new SysTray({ menu, debug: false, copyDir: true });
+    const restoreSpawnPatch = patchSystraySpawn();
+    try {
+      trayInstance = new SysTray({ menu, debug: false, copyDir: true });
+    } catch (err) {
+      restoreSpawnPatch();
+      throw err;
+    }
     isWinTray = false;
 
     trayInstance.onClick((action) => {
@@ -294,6 +301,7 @@ function initUnixTray(options) {
       // announces a tray icon that isn't there. Bound it with a timeout.
       let settled = false;
       const reportFailure = (err) => {
+        restoreSpawnPatch();
         if (settled) return;
         settled = true;
         const hint = linuxTrayHint(trayInstance && trayInstance._binPath);
@@ -307,6 +315,7 @@ function initUnixTray(options) {
       trayInstance
         .ready()
         .then(() => {
+          restoreSpawnPatch();
           if (settled) return;
           settled = true;
           clearTimeout(timer);
@@ -314,8 +323,13 @@ function initUnixTray(options) {
         })
         .catch(reportFailure);
     } else {
-      trayInstance.onReady(() => options.onReady?.());
-      trayInstance.onError(() => {});
+      trayInstance.onReady(() => {
+        restoreSpawnPatch();
+        options.onReady?.();
+      });
+      trayInstance.onError(() => {
+        restoreSpawnPatch();
+      });
     }
 
     return trayInstance;
