@@ -36,7 +36,7 @@ export default function Footer() {
             <h4 className="font-bold text-white">Resources</h4>
             <a className="text-gray-400 hover:text-[#8B5CF6] text-sm transition-colors" href="https://github.com/decolua/9router#readme" target="_blank" rel="noopener noreferrer">Documentation</a>
             <a className="text-gray-400 hover:text-[#8B5CF6] text-sm transition-colors" href="https://github.com/decolua/9router" target="_blank" rel="noopener noreferrer">GitHub</a>
-            <a className="text-gray-400 hover:text-[#8B5CF6] text-sm transition-colors" href="https://www.npmjs.com/package/9router" target="_blank" rel="noopener noreferrer">NPM</a>
+            <a className="text-gray-400 hover:text-[#8B5CF6] text-sm transition-colors" href="https://github.com/Azhar457/9router/releases" target="_blank" rel="noopener noreferrer">Releases</a>
           </div>
           
           {/* Legal */}
@@ -51,7 +51,7 @@ export default function Footer() {
           <p className="text-gray-600 text-sm">© 2025 9Router-Plinian. All rights reserved.</p>
           <div className="flex gap-6">
             <a className="text-gray-600 hover:text-white text-sm transition-colors" href="https://github.com/decolua/9router" target="_blank" rel="noopener noreferrer">GitHub</a>
-            <a className="text-gray-600 hover:text-white text-sm transition-colors" href="https://www.npmjs.com/package/9router" target="_blank" rel="noopener noreferrer">NPM</a>
+            <a className="text-gray-600 hover:text-white text-sm transition-colors" href="https://github.com/Azhar457/9router/releases" target="_blank" rel="noopener noreferrer">Releases</a>
           </div>
         </div>
       </div>

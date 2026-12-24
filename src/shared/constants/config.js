@@ -15,15 +15,16 @@ export const GITHUB_CONFIG = {
 
 // Updater configuration
 const GH_LATEST_URL = `https://github.com/Azhar457/9router/releases/latest/download/9router-plinian-latest.tgz`;
+const WINDOWS_INSTALLER = `https://raw.githubusercontent.com/Azhar457/9router/master/install.ps1`;
 
-// Per-OS install command templates.
+// Per-OS install command templates, ready to copy+paste.
 // - bash / sh: single line with &&
-// - cmd: powershell one-liner (avoids curl alias + && problems)
-// - pwsh: native PowerShell one-liner (curl.exe + ; separators)
-// - posix path via $TMPDIR so macOS + Linux both work
+// - cmd: runs the one-line PowerShell installer
+// - pwsh: native PowerShell installer one-liner
+// - posix paths via /tmp work on macOS + Linux
 export const UPDATER_CONFIG = {
-  npmPackageName: "9router-plinian",
-  // GitHub is the update source of truth (npm is deprecated / dual-use-blocked).
+  packageName: "9router-plinian",
+  // GitHub Releases is the update source of truth.
   // The updater downloads this tarball and runs `npm i -g <file>`.
   ghRepo: "Azhar457/9router",
   ghAsset: "9router-plinian-latest.tgz",
@@ -37,10 +38,10 @@ export const UPDATER_CONFIG = {
   installCmdByPlatform: {
     // bash / zsh / sh (macOS Terminal, Ubuntu, etc)
     bash: `curl -fsSL ${GH_LATEST_URL} -o /tmp/9router-plinian.tgz && npm i -g /tmp/9router-plinian.tgz`,
-    // cmd.exe (Windows) — powershell one-liner, no &&, no /tmp
-    cmd: `powershell -NoProfile -Command "curl.exe -fsSL ${GH_LATEST_URL} -o $env:TEMP\\9router-plinian.tgz; npm i -g $env:TEMP\\9router-plinian.tgz"`,
-    // PowerShell (Windows) — native, no shell escaping
-    pwsh: `curl.exe -fsSL ${GH_LATEST_URL} -o $env:TEMP\\9router-plinian.tgz; npm i -g $env:TEMP\\9router-plinian.tgz`,
+    // cmd.exe (Windows) — runs the one-line PowerShell installer
+    cmd: `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm ${WINDOWS_INSTALLER} | iex"`,
+    // PowerShell (Windows) — native one-liner
+    pwsh: `irm ${WINDOWS_INSTALLER} | iex`,
   },
   // Pick the right command for the current OS. In the browser `navigator.platform`
   // / `userAgent` is available; on Node we fall back to `process.platform`.

@@ -1,6 +1,6 @@
 {
   "name": "9router-app",
-  "version": "0.6.907",
+  "version": "0.6.908",
   "description": "9Router-Plinian web dashboard (based on 9Router 0.5.112)",
   "private": true,
   "engines": {
@@ -22,7 +22,6 @@
     "start:bun": "bun ./.next/standalone/custom-server.js",
     "test": "npm --prefix tests test",
     "cli:pack": "npm --prefix cli run pack:cli",
-    "cli:publish": "npm --prefix cli run publish:direct",
     "lint:css": "stylelint \"src/**/*.css\""
   },
   "dependencies": {

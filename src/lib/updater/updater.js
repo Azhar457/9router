@@ -1,5 +1,6 @@
 // Standalone detached updater process.
-// Spawns `npm i -g <pkg>@latest`, exposes progress via tiny HTTP server.
+// Downloads the latest GitHub Release tarball and installs it via `npm i -g <file>`,
+// exposing progress through a tiny HTTP server.
 // Survives after parent Next server exits (detached + unref by spawner).
 
 const { spawn } = require("child_process");
@@ -10,10 +11,10 @@ const fs = require("fs");
 const os = require("os");
 
 const packageName = process.env.UPDATER_PKG_NAME || "9router-plinian";
-// GitHub is the update source of truth (npm is deprecated/blocked). The
-// updater downloads the latest release tarball and installs it via
-// `npm i -g <file>` — same path as the documented manual install. Env
-// overridable so forks / mirrors / self-hosted installs can point elsewhere.
+// GitHub Releases is the update source of truth. The updater downloads the
+// latest release tarball and installs it via `npm i -g <file>` — same path as
+// the documented manual install. Env overridable so forks / mirrors /
+// self-hosted installs can point elsewhere.
 const ghRepo = process.env.UPDATER_GH_REPO || "Azhar457/9router";
 const ghAsset = process.env.UPDATER_GH_ASSET || "9router-plinian-latest.tgz";
 const ghUrl = process.env.UPDATER_GH_URL ||

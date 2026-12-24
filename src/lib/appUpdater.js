@@ -157,17 +157,16 @@ export async function killAppProcesses() {
 }
 
 // Relaunch the locally-installed binary after a GitHub-tarball update. The
-// binary name comes from the package (9router-plinian); `npx <pkg>` would
-// try to fetch from the npm registry, which is deprecated/blocked — so we
-// resolve the global bin path directly instead.
+// binary name comes from the package (9router-plinian); we resolve the global
+// bin path directly instead of fetching from a registry.
 function resolveRelaunchCommand() {
   const isWin = process.platform === "win32";
-  const bin = UPDATER_CONFIG.npmPackageName;
+  const bin = UPDATER_CONFIG.packageName;
   return { cmd: isWin ? bin + ".cmd" : bin, args: [] };
 }
 
 // Spawn detached headless updater (Node process) then exit current server
-export function spawnUpdaterAndExit(packageName = UPDATER_CONFIG.npmPackageName) {
+export function spawnUpdaterAndExit(packageName = UPDATER_CONFIG.packageName) {
   const updaterPath = ensureRuntimeUpdater(resolveBundledUpdaterPath());
   const isTray = process.env.TRAY_MODE === "1";
   const relaunch = resolveRelaunchCommand();

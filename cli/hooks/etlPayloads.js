@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // Payload auto-sync: install the jailbreak payload collections into
-// <dataDir>/payloads without shipping them inside the npm package.
+// <dataDir>/payloads without shipping them inside the CLI tarball.
 //
 // Why: the collections live in a separate repo (Azhar457/9router-payloads).
-// npm's publish-time scanner blocks packages that carry the prompt files, so
-// the package stays clean and fetches the verified tarball from GitHub at
-// install time (postinstall) or on first start (cli.js). Offline installs
-// still succeed: this hook is fail-open and the loader falls back to any
-// existing local copy.
+// The release tarball stays payload-free and fetches the verified archive from
+// GitHub at install time (postinstall) or on first start (cli.js). Offline
+// installs still succeed: this hook is fail-open and the loader falls back to
+// any existing local copy.
 //
 // Source order:
 //   9ROUTER_JAILBREAK_DIR set      → skip (explicit user override)

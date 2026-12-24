@@ -91,7 +91,7 @@ if (notesPath) {
     range = `${previous}..HEAD`;
   } catch { /* first release */ }
   const commits = git("log", "--format=- %s", range);
-  notes = `## Changes\n${commits}\n\n## Install\n\`\`\`bash\ncurl -fsSL https://github.com/${RELEASE_REPO}/releases/latest/download/9router-plinian-latest.tgz -o /tmp/9router-plinian.tgz\nnpm install -g /tmp/9router-plinian.tgz\n\`\`\`\n`;
+  notes = `## Changes\n${commits}\n\n## Install\n\n**Windows (PowerShell):**\n\`\`\`powershell\nirm https://raw.githubusercontent.com/${RELEASE_REPO}/master/install.ps1 | iex\n9router-plinian\n\`\`\`\n\n**Linux / macOS:**\n\`\`\`bash\ncurl -fsSL https://github.com/${RELEASE_REPO}/releases/latest/download/9router-plinian-latest.tgz -o /tmp/9router-plinian.tgz\nnpm install -g /tmp/9router-plinian.tgz\n9router-plinian\n\`\`\`\n`;
 }
 
 const notesTmp = join(REPO, ".git", `release-notes-${version}.md`);

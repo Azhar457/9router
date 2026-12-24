@@ -7,7 +7,7 @@
 **Connect all AI code tools (Claude Code, Cursor, Codex, OpenCode, Cline, OpenClaw...) to 40+ AI providers & 100+ models.**
 
 [![GitHub Release](https://img.shields.io/github/v/release/Azhar457/9router)](https://github.com/Azhar457/9router/releases)
-[![License](https://img.shields.io/npm/l/9router-plinian.svg)](./LICENSE)
+[![License](https://img.shields.io/github/license/Azhar457/9router.svg)](./LICENSE)
 
 [🌐 Website](https://9router.com) • [📖 Upstream Docs](https://github.com/decolua/9router) • [🍴 Fork](https://github.com/Azhar457/9router)
 
@@ -54,9 +54,20 @@ Honest note: RTK and the other token savers still ship (inherited from upstream)
 
 ## ⚡ Quick Start
 
-### Install from GitHub Releases (the only supported path)
+### Install from GitHub Releases
 
-Installs the full fork build (Red Team Toolkit included) straight from this repo — no npmjs account or 2FA needed:
+Requires **Node.js 20.18.1+** ([download](https://nodejs.org/) or `winget install OpenJS.NodeJS.LTS` on Windows). Releases are distributed through [GitHub Releases](https://github.com/Azhar457/9router/releases).
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/Azhar457/9router/master/install.ps1 | iex
+9router-plinian
+```
+
+The installer checks Node.js, installs Node LTS with `winget` when available, downloads the latest release tarball, and installs `9router-plinian` globally. See the root [README](../README.md#-install) for manual Windows steps, cmd.exe usage, and troubleshooting.
+
+**Linux / macOS:**
 
 ```bash
 curl -fsSL https://github.com/Azhar457/9router/releases/latest/download/9router-plinian-latest.tgz -o /tmp/9router-plinian.tgz
@@ -64,17 +75,7 @@ npm install -g /tmp/9router-plinian.tgz
 9router-plinian
 ```
 
-PowerShell:
-
-```powershell
-curl.exe -fsSL https://github.com/Azhar457/9router/releases/latest/download/9router-plinian-latest.tgz -o $env:TEMP\9router-plinian.tgz
-npm install -g $env:TEMP\9router-plinian.tgz
-9router-plinian
-```
-
-> `npm install -g <file>` still resolves the package's few small dependencies (react, node-forge, …) from whatever registry your npm is configured to use — a mirror counts. Only the package itself is fetched from GitHub. The Red-Team payloads are auto-synced from [Azhar457/9router-payloads](https://github.com/Azhar457/9router-payloads) at install/start (sha256-verified against `manifest.json`) into `~/.9router/payloads/` (override with `9ROUTER_JAILBREAK_DIR`, or point to another tarball with `9ROUTER_PAYLOADS_URL`).
-
-> 💡 **Why not npm?** Historically `9router-plinian` bundled security-research / red-team prompt payloads and npm's publish-time scanner blocked it. Payloads now live in the separate payloads repo and are fetched at install/start, so the package itself stays payload-free. GitHub Releases remains the supported install path.
+> Installing the local tarball still resolves the package's few small runtime dependencies from your configured npm registry (mirrors are fine); the `9router-plinian` release itself is downloaded from GitHub. The Red-Team payloads are auto-synced from [Azhar457/9router-payloads](https://github.com/Azhar457/9router-payloads) at install/start (sha256-verified against `manifest.json`) into `~/.9router/payloads/` (override with `9ROUTER_JAILBREAK_DIR`, or point to another tarball with `9ROUTER_PAYLOADS_URL`).
 
 🎉 Dashboard opens at `http://localhost:20128`
 

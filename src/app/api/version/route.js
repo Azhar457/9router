@@ -1,7 +1,7 @@
 import https from "https";
 import pkg from "../../../../package.json" with { type: "json" };
 
-// GitHub Releases is the update source of truth (npm package is deprecated).
+// GitHub Releases is the update source of truth.
 const ghRepo = process.env.UPDATER_GH_REPO || "Azhar457/9router";
 const VERSION_CACHE_TTL_MS = 3600000; // cache latest-release lookup for 1h
 

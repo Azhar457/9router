@@ -5,8 +5,8 @@
 
   **Personal fork of [9Router](https://github.com/decolua/9router) — Aurora Violet theme, Red Team Toolkit, custom providers.**
 
-  [![npm](https://img.shields.io/npm/v/9router-plinian.svg)](https://www.npmjs.com/package/9router-plinian)
-  [![License](https://img.shields.io/npm/l/9router-plinian.svg)](./LICENSE)
+  [![GitHub Release](https://img.shields.io/github/v/release/Azhar457/9router)](https://github.com/Azhar457/9router/releases)
+  [![License](https://img.shields.io/github/license/Azhar457/9router.svg)](./LICENSE)
 
 [🚀 Quick Start](#-quick-start) • [💡 Features](#-key-features) • [📖 Setup](#-setup-guide) • [🌐 Website](https://9router.com)
 
@@ -93,10 +93,20 @@ Result: Never stop coding, minimal cost + 20-40% token savings via RTK
 
 ## ⚡ Quick Start
 
-**1. Install globally:**
+**1. Install globally** from [GitHub Releases](https://github.com/Azhar457/9router/releases):
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/Azhar457/9router/master/install.ps1 | iex
+9router-plinian
+```
+
+Linux / macOS:
 
 ```bash
-npm install -g 9router-plinian
+curl -fsSL https://github.com/Azhar457/9router/releases/latest/download/9router-plinian-latest.tgz -o /tmp/9router-plinian.tgz
+npm install -g /tmp/9router-plinian.tgz
 9router-plinian
 ```
 

@@ -6,7 +6,7 @@
   **Independent fork of [9Router](https://github.com/decolua/9router)** — one AI gateway for all your coding tools, with a Red Team Toolkit, Aurora Violet UI, and payload-curation work that upstream doesn't ship.
 
   [![GitHub Release](https://img.shields.io/github/v/release/Azhar457/9router)](https://github.com/Azhar457/9router/releases)
-  [![License](https://img.shields.io/npm/l/9router-plinian.svg)](./LICENSE)
+  [![License](https://img.shields.io/github/license/Azhar457/9router.svg)](./LICENSE)
 
   [⬇️ Install](#-install) • [🍴 What's forked](#-whats-forked-plinian-only) • [🔴 Red Team Toolkit](#-red-team-toolkit-authorized-testing) • [🙏 Acknowledgments](#-acknowledgments)
 
@@ -16,13 +16,13 @@
 
 ## 🔀 About this fork
 
-This repository is **not** the original 9Router project. It is an independent fork of [`decolua/9router`](https://github.com/decolua/9router), maintained separately with its own roadmap, its own releases, and its own GitHub Releases (the npm package `9router-plinian` is deprecated — see Install).
+This repository is **not** the original 9Router project. It is an independent fork of [`decolua/9router`](https://github.com/decolua/9router), maintained separately with its own roadmap, its own releases, and its own GitHub Releases.
 
 - **Why it exists:** the upstream project moves slowly on the things this fork needs — jailbreak payload research, a curated payload registry, deeper UI theming, and a Go-based entry proxy for performance work.
 - **What stays the same:** the core routing engine (40+ providers, format translation, combos, quota tracking, RTK token saver) is inherited from upstream and still credits it everywhere it matters.
-- **What you should use:** the GitHub Releases install below. `npm install -g 9router-plinian` has been deprecated on the npm registry (dual-use scanner) and is frozen — it will not get you current releases. Use the GitHub tarball.
+- **How to install:** download the latest build from [GitHub Releases](https://github.com/Azhar457/9router/releases) using the one-line installer below.
 
-> 📜 The original README (as inherited from upstream) is preserved verbatim at [`docs/README-upstream-decolua.md`](./docs/README-upstream-decolua.md).
+> 📜 Older README snapshot (pre-fork layout): [`docs/README-upstream-decolua.md`](./docs/README-upstream-decolua.md).
 
 ---
 
@@ -43,22 +43,38 @@ Everything upstream ships and we don't touch — OAuth providers, combos, quota 
 
 ## ⬇️ Install
 
-**GitHub Releases is the only supported install path.** The `9router-plinian` npm package is deprecated (frozen at `0.5.94`; npm's publish-time dual-use scanner kept blocking the Red-Team payload content). Install straight from this repo's releases instead:
+Requires **Node.js 20.18.1+** ([download](https://nodejs.org/) or `winget install OpenJS.NodeJS.LTS` on Windows). Builds are distributed through **GitHub Releases**.
 
-### Option 1 — GitHub Releases tarball (primary)
+Red-Team payloads are auto-synced from [Azhar457/9router-payloads](https://github.com/Azhar457/9router-payloads) at install/start (sha256-verified against `manifest.json`) into `~/.9router/payloads/` (override with `9ROUTER_JAILBREAK_DIR`, or point to another tarball with `9ROUTER_PAYLOADS_URL`).
 
-**Linux / macOS:**
-```bash
-curl -fsSL https://github.com/Azhar457/9router/releases/latest/download/9router-plinian-latest.tgz \
-  -o /tmp/9router-plinian.tgz && npm install -g /tmp/9router-plinian.tgz
-9router-plinian
+### 🪟 Windows — one-line install (recommended)
 
-**Windows (PowerShell / Command Prompt):**
-> *Tips: Jika `npm` di PowerShell terhalang aturan ExecutionPolicy, Anda cukup buka **cmd.exe** (Command Prompt) biasa lalu jalankan perintah di bawah ini tanpa gangguan policy:*
+Open **PowerShell** and paste:
 
 ```powershell
+irm https://raw.githubusercontent.com/Azhar457/9router/master/install.ps1 | iex
+```
+
+The installer checks for Node.js (and installs Node LTS with `winget` when it is missing), downloads the latest GitHub release, and installs `9router-plinian` globally. Then start it:
+
+```powershell
+9router-plinian
+```
+
+**Manual Windows install** (if you prefer to see each step):
+
+```powershell
+winget install OpenJS.NodeJS.LTS
+# Open a NEW PowerShell window after installing Node, then:
 curl.exe -fsSL https://github.com/Azhar457/9router/releases/latest/download/9router-plinian-latest.tgz -o "$env:TEMP\9router-plinian.tgz"
 npm install -g "$env:TEMP\9router-plinian.tgz"
+9router-plinian
+```
+
+**From cmd.exe (Command Prompt):**
+
+```cmd
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Azhar457/9router/master/install.ps1 | iex"
 9router-plinian
 ```
 
@@ -66,19 +82,28 @@ npm install -g "$env:TEMP\9router-plinian.tgz"
 
 | Symptom | Fix |
 |---|---|
-| `npm install -g` fails with `EBUSY` / `EPERM` on a running tray binary | Close the tray app (right-click the system-tray icon → Quit) before reinstalling, then re-run `npm install -g`. |
-| `curl` command not found / downloads nothing | Use `curl.exe` explicitly (Windows 10/11 ships it, but `curl.ps1` shadowing on some PS setups breaks the non-`.exe` alias). |
-| PowerShell blocks `npm install` with `ExecutionPolicy` error | Run from **cmd.exe** instead of PowerShell, or: `Set-ExecutionPolicy -Scope Process Bypass` then retry. |
-| Dashboard doesn't update after install (old version still running) | The tray launches the package from your Node global prefix, not wherever `npm install -g` landed. Check which prefix the tray actually uses (`npm config get prefix`) and install there explicitly: `npm install -g --prefix <that-prefix> ./9router-plinian.tgz`, then restart the tray. |
+| `npm install -g` fails with `EBUSY` / `EPERM` on a running tray binary | Close the tray app (right-click the system-tray icon → Quit) before reinstalling, then run the installer again. |
+| `curl` command not found / downloads nothing | Use `curl.exe` explicitly (Windows 10/11 ships it, but `curl.ps1` shadowing on some PowerShell setups breaks the non-`.exe` alias). |
+| PowerShell blocks the installer with an `ExecutionPolicy` error | Run from **cmd.exe** with the command above, or: `Set-ExecutionPolicy -Scope Process Bypass` then retry. |
+| `node` or `npm` not recognized after installing Node | Close and reopen PowerShell (or open a new cmd.exe window) so PATH is refreshed, then re-run the installer. |
+| Dashboard doesn't update after install | Quit the tray app completely, then re-run the installer and start `9router-plinian`. If Node is managed by nvm, make sure the active nvm Node version is the one running the tray (`npm config get prefix`). |
 | Payload sync warning during install | Harmless (offline/fail-open) — the runtime keeps any local copy and retries on next start. To retry manually: `node "$(npm root -g)/9router-plinian/hooks/etlPayloads.js"`. |
 
 > **Verify integrity after download:**
 > ```bash
 > sha256sum /tmp/9router-plinian.tgz   # Linux/macOS
-> Get-FileHash .\9router-plinian.tgz -Algorithm SHA256   # Windows
+> ```
+> ```powershell
+> Get-FileHash "$env:TEMP\9router-plinian.tgz" -Algorithm SHA256   # Windows PowerShell
 > ```
 
-> 💡 **Why not npm?** Historically `9router-plinian` bundled security-research / red-team prompt payloads and npm's publish-time scanner blocked it. Payloads now live in [Azhar457/9router-payloads](https://github.com/Azhar457/9router-payloads) and are fetched + sha256-verified at install/start time, so the package itself stays payload-free. GitHub Releases remains the supported install path.
+### 🐧🐬 Linux / macOS — tarball install
+
+```bash
+curl -fsSL https://github.com/Azhar457/9router/releases/latest/download/9router-plinian-latest.tgz \
+  -o /tmp/9router-plinian.tgz && npm install -g /tmp/9router-plinian.tgz
+9router-plinian
+```
 
 ### Option 2 — from source
 

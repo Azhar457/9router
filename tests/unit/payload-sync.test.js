@@ -1,5 +1,5 @@
 // Unit tests for cli/hooks/etlPayloads.js — payloads are no longer bundled in
-// the npm package; they auto-sync from the 9router-payloads GitHub tarball and
+// the CLI tarball; they auto-sync from the 9router-payloads GitHub tarball and
 // must be manifest-verified before copying into <DATA_DIR>/payloads.
 import { createRequire } from "node:module";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from "node:fs";
